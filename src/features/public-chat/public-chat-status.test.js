@@ -43,19 +43,30 @@ describe("FEATURE: Dynamic State-Aware AI Response Status", () => {
 
   it("yields genuine status events during public chat stream lifecycle (thinking -> knowledge search -> generating)", async () => {
     let searchCalled = false;
+    let llmMessages = [];
     const mockPlatformConfig = {
       getValue: async () => "",
     };
     const mockKnowledgeService = {
       search: async ({ projectId, query }) => {
         searchCalled = true;
-        return [{ id: "k-1", content: "Knowledge base item" }];
+        assert.equal(projectId, "proj-1");
+        assert.equal(query, "provide mobile number");
+        return [
+          {
+            id: "k-1",
+            knowledgeSourceId: "source-1",
+            knowledgeSourceName: "Company Details",
+            content: "Mobile: 798174294",
+          },
+        ];
       },
     };
 
     const mockAiProvider = {
       maxContextMessages: 10,
-      stream: async function* () {
+      stream: async function* (messages) {
+        llmMessages = messages;
         yield { type: "token", content: "Hello! Here is the answer." };
         yield { type: "usage", usage: { inputTokens: 5, outputTokens: 6, totalTokens: 11 } };
       },
@@ -125,7 +136,7 @@ describe("FEATURE: Dynamic State-Aware AI Response Status", () => {
     const events = [];
     for await (const event of service.streamPublicMessage(
       "test-public-key",
-      "Tell me about your product pricing and enterprise tiers",
+      "provide mobile number",
       "visitor-123",
       null,
       null,
@@ -135,6 +146,10 @@ describe("FEATURE: Dynamic State-Aware AI Response Status", () => {
     }
 
     assert.equal(searchCalled, true, "Knowledge search service should have been genuinely invoked");
+    assert.ok(
+      llmMessages.some((message) => message.content?.includes("Mobile: 798174294")),
+      "The retrieved phone chunk should reach the public chat LLM prompt",
+    );
 
     const statusEvents = events.filter((e) => e.type === "status");
     assert.ok(statusEvents.length >= 2, "Stream should emit real-time status events");
