@@ -79,7 +79,7 @@ export class ProjectMemberController {
 
   restore = asyncHandler(async (req, res) => {
     const result = await this.restoreProjectMemberUseCase.execute({
-      id: req.params.id,
+      id: req.params.memberId,
       requesterId: this.getRequesterId(req),
     });
 

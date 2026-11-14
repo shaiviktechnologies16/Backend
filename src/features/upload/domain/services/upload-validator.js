@@ -1,7 +1,9 @@
 import { UploadPurpose } from "../constants/upload-purpose.js";
 import { UploadRules } from "../constants/upload-rules.js";
+import { AppError } from "../../../../common/errors/AppError.js";
 import {
   detectDangerousDoubleExtension,
+  validateUploadedFileContent,
   validateUploadedFileMimeType,
 } from "../../../../common/middleware/file-upload-guard.middleware.js";
 
@@ -15,6 +17,14 @@ export class UploadValidator {
 
     if (!validateUploadedFileMimeType(file.mimetype)) {
       throw new Error("UNSUPPORTED_FILE_TYPE");
+    }
+
+    if (!validateUploadedFileContent(file.buffer, file.mimetype)) {
+      throw new AppError(
+        "File contents do not match the declared file type.",
+        400,
+        "FILE_CONTENT_TYPE_MISMATCH",
+      );
     }
 
     if (detectDangerousDoubleExtension(file.originalname)) {

@@ -5,7 +5,9 @@ import { ProjectMemberRole } from "../../../project-member/domain/constants/proj
 import { ProjectStatus } from "../../../project/domain/constants/project-status.js";
 import { Lead } from "../../domain/entities/lead.entity.js";
 
-const DEFAULT_ORGANIZATION_ID = "5e62e09b-8bf7-41ab-a13c-e0bfa70e0192";
+const DEFAULT_ORGANIZATION_ID =
+  process.env.PUBLIC_PROJECT_REQUEST_ORGANIZATION_ID ||
+  "5e62e09b-8bf7-41ab-a13c-e0bfa70e0192";
 
 export class SubmitProjectRequestUseCase {
   constructor({
@@ -31,7 +33,6 @@ export class SubmitProjectRequestUseCase {
     company = null,
     projectType = null,
     requirements,
-    organizationId = null,
   }) {
     // 1. Validation
     const trimmedName = typeof fullName === "string" ? fullName.trim() : "";
@@ -69,7 +70,8 @@ export class SubmitProjectRequestUseCase {
 
     // 2. Resolve Target Organization
     let targetOrg = null;
-    const targetOrgId = organizationId || DEFAULT_ORGANIZATION_ID;
+    // Public visitors cannot select which tenant receives the submitted request.
+    const targetOrgId = DEFAULT_ORGANIZATION_ID;
 
     if (targetOrgId && this.organizationRepository) {
       try {

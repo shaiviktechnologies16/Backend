@@ -95,7 +95,9 @@ test("OpenAIProvider does not retry permanent 401/403 errors", async () => {
 
   await assert.rejects(
     async () => {
-      for await (const _ of provider.stream([{ role: "user", content: "Hi" }])) {}
+        for await (const _ of provider.stream([{ role: "user", content: "Hi" }])) {
+          void _;
+        }
     },
     (err) => {
       assert.equal(err instanceof ProviderError, true);
@@ -421,7 +423,9 @@ test("ConversationService.streamPublicMessage cleans up orphaned user message if
   const stream = service.streamPublicMessage("agt_pk_valid", "What services do you offer?", "visitor-1");
 
   await assert.rejects(async () => {
-    for await (const _ of stream) {}
+      for await (const _ of stream) {
+        void _;
+      }
   });
 
   assert.equal(savedMessages.length, 1);

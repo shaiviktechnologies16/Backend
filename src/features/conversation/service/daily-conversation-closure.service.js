@@ -72,8 +72,19 @@ export class DailyConversationClosureService {
         });
         return Boolean(acquired);
       } catch (err) {
+        if (process.env.NODE_ENV === "production") {
+          throw new Error(
+            "Daily conversation closure requires the Redis distributed lock in production.",
+          );
+        }
         console.warn("[DailyClosure] Redis lock check warning, using local lock fallback:", err.message);
       }
+    }
+
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "Daily conversation closure cannot run without the Redis distributed lock in production.",
+      );
     }
 
     const now = Date.now();

@@ -71,6 +71,7 @@ export function createContextModule({
   const middlewares = {
     authenticateMiddleware: authenticateMiddleware({
       jwtService,
+      userRepository,
     }),
     organizationContextMiddleware: organizationContextMiddleware({
       resolveOrganizationContextUseCase,

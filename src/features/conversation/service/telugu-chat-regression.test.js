@@ -270,7 +270,9 @@ test("2. Current user message is included exactly once without duplication", asy
     "conv-telugu-123",
   );
 
-  for await (const _ of stream) {}
+  for await (const _ of stream) {
+    void _;
+  }
 
   const sentMessages = capturedProviderCalls[0].messages;
   const userMessages = sentMessages.filter((m) => m.role === "user");
@@ -366,7 +368,9 @@ test("5. Telugu-script and Romanized Telugu prompts reach the provider unchanged
       "conv-telugu-123",
     );
 
-    for await (const _ of stream) {}
+  for await (const _ of stream) {
+    void _;
+  }
 
     const sentUserMsg = capturedProviderCalls[0].messages.find((m) => m.role === "user");
     assert.equal(sentUserMsg.content, input, `Input "${input}" must reach provider completely unchanged`);

@@ -1,4 +1,5 @@
 import { asyncHandler } from "../../../common/utils/asyncHandler.js";
+import { AppError } from "../../../common/errors/AppError.js";
 import { Logger } from "../../../common/utils/logger.js";
 import { writeEvent } from "../../../common/utils/sse.js";
 
@@ -329,8 +330,16 @@ export const setAgentTyping = asyncHandler(async (req, res) => {
 });
 
 export const streamWorkspaceEvents = asyncHandler(async (req, res) => {
+  const projectId = req.realtimeProjectId;
+  if (!projectId) {
+    return res.status(400).json({
+      success: false,
+      message: "Project authorization is required for the realtime stream.",
+    });
+  }
+
   res.setHeader("Content-Type", "text/event-stream");
-  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Cache-Control", "no-store, no-cache, no-transform");
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Accel-Buffering", "no");
 
@@ -340,7 +349,7 @@ export const streamWorkspaceEvents = asyncHandler(async (req, res) => {
 
   res.write(": connected\n\n");
   console.log(
-    `[RealtimeDebug] Workspace SSE client connected. userId=${req.user?.id}`,
+    `[WorkspaceRealtime] Client connected. projectId=${projectId}`,
   );
 
   // Send periodic heartbeat comment to prevent proxy/browser idle timeouts
@@ -353,41 +362,36 @@ export const streamWorkspaceEvents = asyncHandler(async (req, res) => {
   }, 15000);
 
   const onMessageCreated = (event) => {
+    if (event?.projectId !== projectId) return;
     console.log(
-      "[RealtimeDebug] Broadcasting message event to Workspace SSE client:",
+      "[WorkspaceRealtime] Broadcasting project message event:",
       {
         event: "message.created",
-        conversationId: event.conversationId,
         projectId: event.projectId,
-        messageId: event.message?.id,
-        role: event.message?.role,
       },
     );
     writeEvent(res, "message.created", event);
   };
 
   const onStatusUpdated = (event) => {
+    if (event?.projectId !== projectId) return;
     console.log(
-      "[RealtimeDebug] Broadcasting status event to Workspace SSE client:",
+      "[WorkspaceRealtime] Broadcasting project status event:",
       {
         event: "conversation.status.updated",
-        conversationId: event.conversationId,
         projectId: event.projectId,
-        isCompleted: event.isCompleted,
-        isHandover: event.isHandover,
       },
     );
     writeEvent(res, "conversation.status.updated", event);
   };
 
   const onTitleUpdated = (event) => {
+    if (event?.projectId !== projectId) return;
     console.log(
-      "[RealtimeDebug] Broadcasting title event to Workspace SSE client:",
+      "[WorkspaceRealtime] Broadcasting project title event:",
       {
         event: "conversation.title.updated",
-        conversationId: event.conversationId,
         projectId: event.projectId,
-        title: event.title,
       },
     );
     writeEvent(res, "conversation.title.updated", event);
@@ -400,7 +404,7 @@ export const streamWorkspaceEvents = asyncHandler(async (req, res) => {
   res.on("close", () => {
     clearInterval(heartbeatInterval);
     console.log(
-      `[RealtimeDebug] Workspace SSE client disconnected. userId=${req.user?.id}`,
+      `[WorkspaceRealtime] Client disconnected. projectId=${projectId}`,
     );
     workspaceRealtimeEmitter.off(
       "conversation.message.created",
@@ -416,32 +420,3 @@ export const streamWorkspaceEvents = asyncHandler(async (req, res) => {
     );
   });
 });
-
-export const runDailyClosure = asyncHandler(async (req, res) => {
-  const { force, dryRun } = req.body || {};
-  const { dailyConversationClosureService } = await import(
-    "../../../container/services.js"
-  );
-  const result = await dailyConversationClosureService.runDailyClosure({
-    force: Boolean(force),
-    dryRun: Boolean(dryRun),
-  });
-
-  res.status(200).json({
-    success: true,
-    data: result,
-  });
-});
-
-export const getDailyClosureStatus = asyncHandler(async (req, res) => {
-  const { dailyConversationClosureService } = await import(
-    "../../../container/services.js"
-  );
-  const status = await dailyConversationClosureService.getStatus();
-
-  res.status(200).json({
-    success: true,
-    data: status,
-  });
-});
-

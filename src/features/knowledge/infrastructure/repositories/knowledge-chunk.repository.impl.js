@@ -40,6 +40,46 @@ export class KnowledgeChunkRepositoryImpl extends KnowledgeChunkRepository {
 
     const repository = this.getRepository(manager);
 
+    if (chunks.every((chunk) => !chunk.embedding)) {
+      const values = [];
+      const valueGroups = chunks.map((chunk, index) => {
+        const firstParameter = index * 5;
+        values.push(
+          chunk.knowledgeSourceId,
+          chunk.projectId,
+          chunk.content,
+          chunk.chunkIndex,
+          JSON.stringify(chunk.metadata || {}),
+        );
+        return `($${firstParameter + 1}, $${firstParameter + 2}, $${firstParameter + 3}, $${firstParameter + 4}, $${firstParameter + 5}::jsonb)`;
+      });
+
+      const rows = await repository.query(
+        `
+          INSERT INTO knowledge_chunks (
+            knowledge_source_id,
+            project_id,
+            content,
+            chunk_index,
+            metadata
+          )
+          VALUES ${valueGroups.join(", ")}
+          RETURNING
+            id,
+            knowledge_source_id AS "knowledgeSourceId",
+            project_id AS "projectId",
+            content,
+            chunk_index AS "chunkIndex",
+            metadata,
+            created_at AS "createdAt",
+            updated_at AS "updatedAt"
+        `,
+        values,
+      );
+
+      return rows.map((entity) => this.toDomain(entity));
+    }
+
     const entities = chunks.map((chunk) =>
       repository.create({
         knowledgeSourceId: chunk.knowledgeSourceId,
@@ -74,6 +114,7 @@ export class KnowledgeChunkRepositoryImpl extends KnowledgeChunkRepository {
   async searchSimilar({
     projectId,
     embedding,
+    embeddingModelId,
     limit = 5,
     similarityThreshold,
     manager = null,
@@ -97,12 +138,22 @@ export class KnowledgeChunkRepositoryImpl extends KnowledgeChunkRepository {
         INNER JOIN knowledge_sources ks
           ON ks.id = kc.knowledge_source_id
         WHERE kc.project_id = $2
+          AND ks.project_id = $2
+          AND ks.status = 'READY'
+          AND ks.deleted_at IS NULL
           AND kc.embedding IS NOT NULL
+          AND kc.metadata->>'embeddingModelId' = $5
           AND 1 - (kc.embedding <=> $1::vector) >= $4
         ORDER BY kc.embedding <=> $1::vector
         LIMIT $3
       `,
-      [JSON.stringify(embedding), projectId, limit, similarityThreshold],
+      [
+        JSON.stringify(embedding),
+        projectId,
+        limit,
+        similarityThreshold,
+        embeddingModelId,
+      ],
     );
 
     return rows;
@@ -129,6 +180,9 @@ export class KnowledgeChunkRepositoryImpl extends KnowledgeChunkRepository {
         INNER JOIN knowledge_sources ks
           ON ks.id = kc.knowledge_source_id
         WHERE kc.project_id = $2
+          AND ks.project_id = $2
+          AND ks.status = 'READY'
+          AND ks.deleted_at IS NULL
           AND to_tsvector('english', kc.content) @@ websearch_to_tsquery('english', $1)
         ORDER BY text_rank DESC
         LIMIT $3
@@ -142,33 +196,87 @@ export class KnowledgeChunkRepositoryImpl extends KnowledgeChunkRepository {
   async searchHybrid({
     projectId,
     embedding,
+    embeddingModelId,
     query,
     limit = 5,
     similarityThreshold = 0.3,
     rrfK = 60,
     manager = null,
+    onRetrievalStatus = null,
   }) {
     const fetchLimit = limit * 2;
-
-    const [vectorResults, textResults] = await Promise.all([
-      embedding
+    const vectorSearch =
+      embedding && embeddingModelId
         ? this.searchSimilar({
             projectId,
             embedding,
+            embeddingModelId,
             limit: fetchLimit,
             similarityThreshold,
             manager,
           })
-        : Promise.resolve([]),
-      query
-        ? this.searchFullText({
-            projectId,
-            query,
-            limit: fetchLimit,
-            manager,
-          }).catch(() => [])
-        : Promise.resolve([]),
+        : Promise.resolve(null);
+    const textSearch = query
+      ? this.searchFullText({
+          projectId,
+          query,
+          limit: fetchLimit,
+          manager,
+        })
+      : Promise.resolve(null);
+
+    const [vectorOutcome, textOutcome] = await Promise.allSettled([
+      vectorSearch,
+      textSearch,
     ]);
+    const vectorResults =
+      vectorOutcome.status === "fulfilled" ? vectorOutcome.value || [] : [];
+    const textResults =
+      textOutcome.status === "fulfilled" ? textOutcome.value || [] : [];
+    const vectorRequested = Boolean(embedding && embeddingModelId);
+    const textRequested = Boolean(query?.trim());
+
+    onRetrievalStatus?.({
+      strategy: "vector",
+      status:
+        vectorOutcome.status === "rejected"
+          ? "failed"
+          : vectorOutcome.value === null
+            ? "unavailable"
+            : vectorResults.length
+              ? "matched"
+              : "empty",
+      ...(vectorOutcome.status === "fulfilled"
+        ? { count: vectorResults.length }
+        : { errorCode: "VECTOR_QUERY_FAILED" }),
+    });
+    onRetrievalStatus?.({
+      strategy: "full_text",
+      status:
+        textOutcome.status === "rejected"
+          ? "failed"
+          : textOutcome.value === null
+            ? "unavailable"
+            : textResults.length
+              ? "matched"
+              : "empty",
+      ...(textOutcome.status === "fulfilled"
+        ? { count: textResults.length }
+        : { errorCode: "FULL_TEXT_QUERY_FAILED" }),
+    });
+
+    const vectorFailed =
+      vectorRequested && vectorOutcome.status === "rejected";
+    const textFailed = textRequested && textOutcome.status === "rejected";
+    if (
+      (vectorRequested || textRequested) &&
+      (!vectorRequested || vectorFailed) &&
+      (!textRequested || textFailed)
+    ) {
+      const error = new Error("Knowledge retrieval failed for all strategies.");
+      error.code = "KNOWLEDGE_RETRIEVAL_FAILED";
+      throw error;
+    }
 
     const rrfScores = new Map();
     const itemMap = new Map();

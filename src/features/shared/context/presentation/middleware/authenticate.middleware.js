@@ -1,7 +1,7 @@
 import { UserContextEntity } from "../../domain/entities/user-context.entity.js";
 
-export const authenticateMiddleware = ({ jwtService }) => {
-  return (req, res, next) => {
+export const authenticateMiddleware = ({ jwtService, userRepository }) => {
+  return async (req, res, next) => {
     const authorization = req.headers.authorization;
 
     if (!authorization) {
@@ -11,23 +11,61 @@ export const authenticateMiddleware = ({ jwtService }) => {
       });
     }
 
-    const token = authorization.replace("Bearer ", "");
+    const tokenMatch = /^Bearer\s+([^\s]+)$/i.exec(authorization.trim());
+    if (!tokenMatch) {
+      return res.status(401).json({
+        success: false,
+        message: "Authorization must use a Bearer token.",
+      });
+    }
 
-    const payload = jwtService.verifyAccessToken(token);
-    req.context = {
-      user: new UserContextEntity({
-        id: payload.userId,
-        email: payload.email,
-        platformRole: payload.platformRole ?? payload.role,
-        permissions: payload.permissions ?? [],
-      }),
-      organization: null,
-      project: null,
-      agent: null,
-    };
+    try {
+      const payload = jwtService.verifyAccessToken(tokenMatch[1]);
+      const user = await userRepository.findById(payload.userId);
 
-    req.user = req.context.user;
+      if (!user) {
+        return res.status(401).json({
+          success: false,
+          message: "User not found.",
+        });
+      }
 
-    next();
+      if (!user.isActive) {
+        return res.status(403).json({
+          success: false,
+          code: "ACCOUNT_DISABLED",
+          message: "Account disabled.",
+        });
+      }
+
+      req.context = {
+        user: new UserContextEntity({
+          id: user.id,
+          email: user.email,
+          platformRole: user.platformRole,
+          permissions: payload.permissions ?? [],
+        }),
+        organization: null,
+        project: null,
+        agent: null,
+      };
+
+      req.user = req.context.user;
+
+      return next();
+    } catch (error) {
+      if (
+        error?.name === "JsonWebTokenError" ||
+        error?.name === "TokenExpiredError" ||
+        error?.name === "NotBeforeError"
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: "Invalid or expired token.",
+        });
+      }
+
+      return next(error);
+    }
   };
 };

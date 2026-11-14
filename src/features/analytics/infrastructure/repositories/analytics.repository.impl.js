@@ -1,4 +1,5 @@
 import { AnalyticsRepository } from "../../domain/repositories/analytics.repository.js";
+import { AppDataSource } from "../../../../database/datasource.js";
 
 export class AnalyticsRepositoryImpl extends AnalyticsRepository {
   constructor(dataSource = AppDataSource) {

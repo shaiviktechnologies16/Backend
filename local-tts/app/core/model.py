@@ -26,11 +26,14 @@ class IndicF5Model:
                 logger.error(f"Failed to load IndicF5 model: {e}")
                 self.model = None
         else:
-            logger.info("IndicF5 model running in fallback mode.")
+            logger.error(
+                "IndicF5 model is unavailable: the current implementation requires MLX. "
+                "Install a supported inference backend before accepting TTS jobs."
+            )
 
     @property
     def ready(self) -> bool:
-        return self.model is not None or not HAS_MLX
+        return self.model is not None
 
 
 indicf5_model = IndicF5Model()

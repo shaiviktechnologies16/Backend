@@ -4,7 +4,7 @@ export const createPaymentOrderValidator = (req, res, next) => {
   // If amount is provided (Standard Checkout)
   if (amount !== undefined && amount !== null) {
     const numAmount = Number(amount);
-    if (isNaN(numAmount) || numAmount < 100) {
+    if (!Number.isSafeInteger(numAmount) || numAmount < 100) {
       return res.status(400).json({
         success: false,
         error: {

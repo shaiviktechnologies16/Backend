@@ -1,26 +1,23 @@
-import { body } from "express-validator";
+import Joi from "joi";
+import { validate } from "../../../../common/middleware/validate.middleware.js";
 
-import { OrganizationRole } from "../../../organization/domain/constants/organization-role.js";
+const organizationMemberRoles = ["ADMIN", "MEMBER", "VIEWER"];
 
-export const addMemberValidator = [
-  body("userId")
-    .trim()
-    .notEmpty()
-    .withMessage("User ID is required.")
-    .isUUID()
-    .withMessage("Invalid user ID."),
+export const addMemberValidator = validate(
+  Joi.object({
+    organizationId: Joi.string().uuid().optional(),
+    email: Joi.string().trim().email().required(),
+    role: Joi.string()
+      .valid(...organizationMemberRoles)
+      .default("MEMBER"),
+  }),
+);
 
-  body("role")
-    .optional()
-    .isIn(Object.values(OrganizationRole))
-    .withMessage("Invalid organization role."),
-];
-
-export const updateMemberRoleValidator = [
-  body("role")
-    .trim()
-    .notEmpty()
-    .withMessage("Role is required.")
-    .isIn(Object.values(OrganizationRole))
-    .withMessage("Invalid organization role."),
-];
+export const updateMemberRoleValidator = validate(
+  Joi.object({
+    organizationId: Joi.string().uuid().optional(),
+    role: Joi.string()
+      .valid(...organizationMemberRoles)
+      .required(),
+  }),
+);

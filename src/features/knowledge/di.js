@@ -10,6 +10,8 @@ import { TextChunkingService } from "./application/services/text-chunking.servic
 import { IngestKnowledgeSourceUseCase } from "./application/use-cases/ingest-knowledge-source.usecase.js";
 import { KnowledgeSearchService } from "./application/services/knowledge-search.service.js";
 import { SearchKnowledgeUseCase } from "./application/use-cases/search-knowledge.usecase.js";
+import { KnowledgeDocumentExtractionService } from "./application/services/knowledge-document-extraction.service.js";
+import { ExtractKnowledgeDocumentUseCase } from "./application/use-cases/extract-knowledge-document.usecase.js";
 
 import { KnowledgeSourceController } from "./presentation/controllers/knowledge-source.controller.js";
 
@@ -37,6 +39,11 @@ export const createKnowledgeModule = ({
     knowledgeSearchService,
     checkProjectAccessUseCase,
     getPlatformConfigUseCase,
+  });
+  const documentExtractionService = new KnowledgeDocumentExtractionService();
+  const extractKnowledgeDocumentUseCase = new ExtractKnowledgeDocumentUseCase({
+    checkProjectAccessUseCase,
+    documentExtractionService,
   });
   const ingestKnowledgeSourceUseCase = new IngestKnowledgeSourceUseCase({
     knowledgeSourceRepository,
@@ -80,6 +87,7 @@ export const createKnowledgeModule = ({
     deleteKnowledgeSourceUseCase,
     ingestKnowledgeSourceUseCase,
     searchKnowledgeUseCase,
+    extractKnowledgeDocumentUseCase,
   });
 
   return {
@@ -88,6 +96,7 @@ export const createKnowledgeModule = ({
     textChunkingService,
     knowledgeSearchService,
     searchKnowledgeUseCase,
+    extractKnowledgeDocumentUseCase,
     ingestKnowledgeSourceUseCase,
     createKnowledgeSourceUseCase,
     getKnowledgeSourceUseCase,

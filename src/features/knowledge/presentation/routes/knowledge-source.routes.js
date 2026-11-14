@@ -7,6 +7,7 @@ import {
 } from "../validators/knowledge-source.validator.js";
 
 import { requirePermission } from "../../../admin/presentation/middleware/require-permission.middleware.js";
+import { uploadKnowledgeDocument } from "../middleware/knowledge-document-upload.middleware.js";
 
 export default function createKnowledgeSourceRoutes(
   knowledgeSourceController,
@@ -33,6 +34,25 @@ export default function createKnowledgeSourceRoutes(
       );
     });
   };
+
+  const checkKnowledgeFeature = (req, res, next) => {
+    if (!entitlementMiddleware) return next();
+    entitlementMiddleware.requireFeature("KNOWLEDGE_BASE")(req, res, next);
+  };
+
+  router.post(
+    "/extract",
+    requirePermission({
+      getUserPermissionsUseCase,
+      workspaceMemberPermissionRepository,
+      organizationMemberRepository,
+      rbacRepository,
+      permission: "knowledge.create",
+    }),
+    checkKnowledgeFeature,
+    uploadKnowledgeDocument,
+    knowledgeSourceController.extractKnowledgeDocument,
+  );
 
   router.post(
     "/",

@@ -2,10 +2,11 @@ import { Router } from "express";
 
 export const createPublicProjectRequestRoutes = ({
   publicProjectRequestController,
+  rateLimit,
 }) => {
   const router = Router();
 
-  router.post("/", publicProjectRequestController.submit);
+  router.post("/", rateLimit, publicProjectRequestController.submit);
 
   return router;
 };

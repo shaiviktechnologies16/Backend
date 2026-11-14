@@ -1,7 +1,10 @@
 import express from "express";
 
 import { validate } from "../../../../common/middleware/validate.middleware.js";
-import { createProjectSchema } from "../validators/project.validator.js";
+import {
+  createProjectSchema,
+  updateProjectSchema,
+} from "../validators/project.validator.js";
 import { requirePermission } from "../../../admin/presentation/middleware/require-permission.middleware.js";
 
 export default function createProjectRoutes(
@@ -69,6 +72,7 @@ export default function createProjectRoutes(
       rbacRepository,
       permission: "projects.update",
     }),
+    validate(updateProjectSchema),
     projectController.updateProject,
   );
 

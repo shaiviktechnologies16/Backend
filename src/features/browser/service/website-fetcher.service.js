@@ -1,21 +1,12 @@
-import dns from "node:dns/promises";
-import net from "node:net";
+import {
+  resolveSafeHttpTarget,
+  safeHttpRequest,
+} from "../../../common/utils/safe-http-request.util.js";
 
 const MAX_REDIRECTS = 5;
 const REQUEST_TIMEOUT_MS = 10000;
 const MAX_CONTENT_LENGTH_BYTES = 1024 * 1024; // 1 MB
 const MAX_EXTRACTED_TEXT_LENGTH = 4000; // Concise length for LLM context
-
-const BLOCKED_HOSTNAMES = new Set([
-  "localhost",
-  "loopback",
-  "0.0.0.0",
-  "metadata.google.internal",
-  "metadata.google",
-  "169.254.169.254",
-  "instance-data",
-  "metadata",
-]);
 
 const ALLOWED_CONTENT_TYPES = [
   "text/html",
@@ -25,6 +16,15 @@ const ALLOWED_CONTENT_TYPES = [
   "application/xml",
   "application/json",
 ];
+
+function getLogSafeUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return "<invalid-url>";
+  }
+}
 
 export class WebsiteFetcherService {
   constructor(options = {}) {
@@ -38,153 +38,11 @@ export class WebsiteFetcherService {
   }
 
   /**
-   * Determine if an IP address is private, loopback, link-local, or cloud metadata.
-   */
-  isPrivateOrRestrictedIp(ip) {
-    if (!ip || typeof ip !== "string") {
-      return true;
-    }
-
-    let normalized = ip.trim().toLowerCase();
-
-    // Check for IPv4 mapped into IPv6 (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
-    if (normalized.startsWith("::ffff:")) {
-      const remainder = normalized.slice(7);
-      if (net.isIPv4(remainder)) {
-        normalized = remainder;
-      }
-    }
-
-    const version = net.isIP(normalized);
-    if (version === 0) {
-      return true; // Not a valid IP
-    }
-
-    if (version === 4) {
-      const octets = normalized.split(".").map(Number);
-      if (octets.length !== 4 || octets.some(Number.isNaN)) {
-        return true;
-      }
-
-      const [a, b] = octets;
-
-      // 0.0.0.0/8 (Broadcast/source)
-      if (a === 0) return true;
-      // 127.0.0.0/8 (Loopback)
-      if (a === 127) return true;
-      // 10.0.0.0/8 (Private)
-      if (a === 10) return true;
-      // 172.16.0.0/12 (Private)
-      if (a === 172 && b >= 16 && b <= 31) return true;
-      // 192.168.0.0/16 (Private)
-      if (a === 192 && b === 168) return true;
-      // 169.254.0.0/16 (Link-local & AWS/GCP/Azure Metadata 169.254.169.254)
-      if (a === 169 && b === 254) return true;
-      // 100.64.0.0/10 (Carrier-Grade NAT)
-      if (a === 100 && b >= 64 && b <= 127) return true;
-      // 192.0.0.0/24 (IETF Protocol Assignments)
-      if (a === 192 && b === 0 && octets[2] === 0) return true;
-      // 198.18.0.0/15 (Benchmarking)
-      if (a === 198 && (b === 18 || b === 19)) return true;
-      // 224.0.0.0/4 (Multicast) & 240.0.0.0/4 (Reserved)
-      if (a >= 224) return true;
-
-      return false;
-    }
-
-    if (version === 6) {
-      // Loopback ::1 or unspecified ::
-      if (normalized === "::1" || normalized === "::") return true;
-      // Unique Local Addresses (fc00::/7 -> fc or fd)
-      if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
-      // Link-local Unicast (fe80::/10 -> fe8, fe9, fea, feb)
-      if (
-        normalized.startsWith("fe8") ||
-        normalized.startsWith("fe9") ||
-        normalized.startsWith("fea") ||
-        normalized.startsWith("feb")
-      ) {
-        return true;
-      }
-      // Multicast ff00::/8
-      if (normalized.startsWith("ff")) return true;
-
-      return false;
-    }
-
-    return true;
-  }
-
-  /**
    * Validate a target URL for SSRF prevention, protocol validity, and host safety.
    */
   async validateUrl(targetUrl) {
-    if (!targetUrl || typeof targetUrl !== "string") {
-      throw new Error("A valid URL is required.");
-    }
-
-    let parsed;
-    try {
-      parsed = new URL(targetUrl);
-    } catch {
-      throw new Error(`The provided URL "${targetUrl}" is not a valid URL.`);
-    }
-
-    // Protocol check: Only HTTP and HTTPS
-    const protocol = parsed.protocol.toLowerCase();
-    if (protocol !== "http:" && protocol !== "https:") {
-      throw new Error(`Protocol "${protocol}" is not supported. Only HTTP and HTTPS are allowed.`);
-    }
-
-    // Disallow credentials in URL (e.g. http://user:pass@host)
-    if (parsed.username || parsed.password) {
-      throw new Error("URLs containing embedded authentication credentials are not permitted.");
-    }
-
-    const hostname = parsed.hostname.toLowerCase().trim();
-    if (!hostname) {
-      throw new Error("URL must contain a valid hostname.");
-    }
-
-    // Check restricted hostnames
-    if (
-      BLOCKED_HOSTNAMES.has(hostname) ||
-      hostname.endsWith(".localhost") ||
-      hostname.endsWith(".local") ||
-      hostname.endsWith(".internal")
-    ) {
-      throw new Error(`Access to restricted or private host "${hostname}" is blocked for security reasons.`);
-    }
-
-    // Check if hostname is directly an IP literal
-    if (net.isIP(hostname)) {
-      if (this.isPrivateOrRestrictedIp(hostname)) {
-        throw new Error(`Access to private/local IP address "${hostname}" is blocked.`);
-      }
-      return parsed;
-    }
-
-    // DNS Resolution check: resolve all addresses and verify none are private
-    let resolvedAddresses = [];
-    try {
-      resolvedAddresses = await dns.lookup(hostname, { all: true });
-    } catch (dnsErr) {
-      throw new Error(`Could not resolve hostname "${hostname}": ${dnsErr.message}`);
-    }
-
-    if (!resolvedAddresses || resolvedAddresses.length === 0) {
-      throw new Error(`No IP addresses could be resolved for "${hostname}".`);
-    }
-
-    for (const record of resolvedAddresses) {
-      if (this.isPrivateOrRestrictedIp(record.address)) {
-        throw new Error(
-          `Host "${hostname}" resolved to a private or restricted IP address (${record.address}). Access blocked.`
-        );
-      }
-    }
-
-    return parsed;
+    const resolved = await resolveSafeHttpTarget(targetUrl);
+    return resolved.url;
   }
 
   /**
@@ -294,7 +152,7 @@ export class WebsiteFetcherService {
     }
 
     if (!title) {
-      title = `Website: ${rawUrl}`;
+      title = `Website: ${getLogSafeUrl(rawUrl)}`;
     }
 
     return { title, content: cleaned };
@@ -343,10 +201,11 @@ export class WebsiteFetcherService {
     // If user provided a URL with a non-HTTP scheme, reject immediately
     if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(currentUrl)) {
       if (!/^https?:\/\//i.test(currentUrl)) {
-        console.warn("[WEBSITE_FETCHER_BLOCKED_SCHEME]", { url: currentUrl });
+        const scheme = currentUrl.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/)?.[1] || "unknown";
+        console.warn("[WEBSITE_FETCHER_BLOCKED_SCHEME]", { scheme });
         return {
           status: "ERROR",
-          url: currentUrl,
+          url: getLogSafeUrl(currentUrl),
           error: "Could not retrieve website: Protocol is not supported. Only HTTP and HTTPS are allowed.",
         };
       }
@@ -355,7 +214,7 @@ export class WebsiteFetcherService {
       currentUrl = `https://${currentUrl}`;
     }
 
-    console.log("[WEBSITE_FETCHER_START]", { url: currentUrl });
+    console.log("[WEBSITE_FETCHER_START]", { url: getLogSafeUrl(currentUrl) });
 
     try {
       let redirectCount = 0;
@@ -363,15 +222,16 @@ export class WebsiteFetcherService {
       let finalUrl = currentUrl;
 
       while (redirectCount <= this.maxRedirects) {
-        // Validate URL and host for SSRF safety at each hop
-        await this.validateUrl(currentUrl);
+        // Resolve once, reject any private answers, and pin the actual request
+        // to that checked address. Redirects are handled manually below.
+        const resolvedTarget = await resolveSafeHttpTarget(currentUrl);
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
 
         let response;
         try {
-          response = await fetch(currentUrl, {
+          response = await safeHttpRequest(resolvedTarget.url, {
             method: "GET",
             headers: {
               "User-Agent": this.userAgent,
@@ -379,8 +239,10 @@ export class WebsiteFetcherService {
                 "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
               "Accept-Language": "en-US,en;q=0.9,te;q=0.8",
             },
-            redirect: "manual", // Crucial for SSRF: prevent automatic unverified redirection
             signal: controller.signal,
+          }, {
+            resolvedTarget,
+            maxResponseBytes: this.maxBytes,
           });
         } catch (fetchErr) {
           if (fetchErr.name === "AbortError" || controller.signal.aborted) {
@@ -405,8 +267,8 @@ export class WebsiteFetcherService {
 
           const nextUrl = new URL(locationHeader, currentUrl).href;
           console.log("[WEBSITE_FETCHER_REDIRECT]", {
-            from: currentUrl,
-            to: nextUrl,
+            from: getLogSafeUrl(currentUrl),
+            to: getLogSafeUrl(nextUrl),
             hop: redirectCount,
           });
           currentUrl = nextUrl;
@@ -456,7 +318,7 @@ export class WebsiteFetcherService {
 
       const durationMs = Date.now() - startedAt;
       console.log("[WEBSITE_FETCHER_SUCCESS]", {
-        url: finalUrl,
+        url: getLogSafeUrl(finalUrl),
         title: extractedTitle,
         contentLength: extractedContent.length,
         durationMs,
@@ -464,7 +326,7 @@ export class WebsiteFetcherService {
 
       return {
         status: "SUCCESS",
-        url: finalUrl,
+        url: getLogSafeUrl(finalUrl),
         title: extractedTitle,
         content: extractedContent,
         fetchedAt: new Date().toISOString(),
@@ -472,14 +334,14 @@ export class WebsiteFetcherService {
     } catch (err) {
       const durationMs = Date.now() - startedAt;
       console.warn("[WEBSITE_FETCHER_ERROR]", {
-        url: currentUrl,
+        url: getLogSafeUrl(currentUrl),
         error: err.message,
         durationMs,
       });
 
       return {
         status: "ERROR",
-        url: currentUrl,
+        url: getLogSafeUrl(currentUrl),
         error: `Could not retrieve website: ${err.message}`,
       };
     }

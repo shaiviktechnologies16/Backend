@@ -1,5 +1,6 @@
 import { AppError } from "../../../../common/errors/AppError.js";
 import { Lead } from "../../domain/entities/lead.entity.js";
+import { ProjectStatus } from "../../../project/domain/constants/project-status.js";
 
 export class CreatePublicEnquiryUseCase {
   constructor({
@@ -37,6 +38,14 @@ export class CreatePublicEnquiryUseCase {
 
     if (!project) {
       throw new AppError("Project not found.", 404, "PROJECT_NOT_FOUND");
+    }
+
+    if (project.status !== ProjectStatus.ACTIVE) {
+      throw new AppError(
+        "Project is not accepting public enquiries.",
+        404,
+        "PROJECT_NOT_FOUND",
+      );
     }
 
     if (!project.organizationId) {

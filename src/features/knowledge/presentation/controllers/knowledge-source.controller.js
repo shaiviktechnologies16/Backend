@@ -9,6 +9,7 @@ export class KnowledgeSourceController {
     deleteKnowledgeSourceUseCase,
     ingestKnowledgeSourceUseCase,
     searchKnowledgeUseCase,
+    extractKnowledgeDocumentUseCase,
   }) {
     this.createKnowledgeSourceUseCase = createKnowledgeSourceUseCase;
     this.getKnowledgeSourceUseCase = getKnowledgeSourceUseCase;
@@ -17,6 +18,7 @@ export class KnowledgeSourceController {
     this.deleteKnowledgeSourceUseCase = deleteKnowledgeSourceUseCase;
     this.ingestKnowledgeSourceUseCase = ingestKnowledgeSourceUseCase;
     this.searchKnowledgeUseCase = searchKnowledgeUseCase;
+    this.extractKnowledgeDocumentUseCase = extractKnowledgeDocumentUseCase;
   }
 
   createKnowledgeSource = asyncHandler(async (req, res) => {
@@ -109,6 +111,19 @@ export class KnowledgeSourceController {
     res.status(200).json({
       success: true,
       data: results,
+    });
+  });
+
+  extractKnowledgeDocument = asyncHandler(async (req, res) => {
+    const data = await this.extractKnowledgeDocumentUseCase.execute({
+      userId: req.context.user.id,
+      projectId: req.context.project.id,
+      file: req.file,
+    });
+
+    res.status(200).json({
+      success: true,
+      data,
     });
   });
 }

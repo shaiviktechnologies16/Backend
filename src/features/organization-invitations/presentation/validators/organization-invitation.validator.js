@@ -3,7 +3,7 @@ import Joi from "joi";
 export const createOrganizationInvitationSchema = Joi.object({
   organizationId: Joi.string().uuid().required(),
   email: Joi.string().email().required(),
-  role: Joi.string().valid("OWNER", "ADMIN", "MEMBER").required(),
+  role: Joi.string().valid("ADMIN", "MEMBER").required(),
   permissionIds: Joi.array().items(Joi.string().uuid()).default([]),
 });
 

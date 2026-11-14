@@ -14,14 +14,25 @@ export function createAdminAuthRoutes({
 }) {
   const router = Router();
   const authMiddleware = authenticate(userRepository, jwtService);
-  const authenticationRateLimiter = createAuthenticationRateLimiter();
+  const bootstrapRateLimiter = createAuthenticationRateLimiter({
+    keyPrefix: "admin:bootstrap:rate_limit",
+    maximumAttemptsAllowed: 5,
+  });
+  const loginRateLimiter = createAuthenticationRateLimiter({
+    keyPrefix: "admin:login:rate_limit",
+  });
+  const refreshRateLimiter = createAuthenticationRateLimiter({
+    keyPrefix: "admin:refresh:rate_limit",
+    maximumAttemptsAllowed: 20,
+  });
 
   router.post(
     "/bootstrap",
+    bootstrapRateLimiter,
     adminAuthController.bootstrap.bind(adminAuthController),
   );
 
-  const loginMiddlewares = [authenticationRateLimiter];
+  const loginMiddlewares = [loginRateLimiter];
   if (captchaMiddleware) {
     loginMiddlewares.push(captchaMiddleware);
   }
@@ -46,6 +57,7 @@ export function createAdminAuthRoutes({
 
   router.post(
     "/refresh",
+    refreshRateLimiter,
     adminAuthController.refreshToken.bind(adminAuthController),
   );
 

@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { normalizeWhatsAppPhone } from "../../../../common/utils/normalize-whatsapp-phone.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -535,7 +536,12 @@ export class InvoiceService {
     planName,
     totalPaidStr,
     subscriptionPeriodStr,
+    deliveryTable = "invoices",
+    customCaption = null,
   }) {
+    const recordTable = ["quotation_invoices", "quotation_payments"].includes(deliveryTable)
+      ? deliveryTable
+      : "invoices";
     try {
       if (
         !this.whatsappConnectionRepository ||
@@ -544,17 +550,21 @@ export class InvoiceService {
         console.log(
           "[INVOICE WHATSAPP] WhatsApp repository or provider not injected. Skipping WhatsApp delivery.",
         );
-        return;
+        const error = "WhatsApp delivery is not configured.";
+        await this.dataSource.query(
+          `UPDATE ${recordTable} SET whatsapp_delivery_status = 'FAILED', whatsapp_delivery_error = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+          [error, invoiceRecord.id],
+        );
+        return { sent: false, error };
       }
 
       // Gather candidate connected Evolution WhatsApp connections ordered by priority
       const candidateConnections = [];
 
       // Priority 1: Connected Evolution connection for this organization
-      const orgConn =
-        await this.whatsappConnectionRepository.findConnectedEvolutionByOrganizationId(
-          organizationId,
-        );
+      const orgConn = organizationId
+        ? await this.whatsappConnectionRepository.findConnectedEvolutionByOrganizationId(organizationId)
+        : null;
       if (orgConn) {
         orgConn._tableName = "whatsapp_connections";
         candidateConnections.push(orgConn);
@@ -663,22 +673,21 @@ export class InvoiceService {
 
         if (!rawPhone) {
           throw new Error(
-            "Recipient phone number not found for organization. Please update Organization Owner user profile or Company Profile phone.",
+            "Recipient phone number is missing. Add a valid customer phone number before sending the invoice via WhatsApp.",
           );
         }
 
-        let recipientPhone = String(rawPhone).replace(/\D/g, "");
-        if (recipientPhone.length === 10) {
-          recipientPhone = "91" + recipientPhone;
-        }
-
-        if (recipientPhone.length < 10) {
+        const normalizedPhone = normalizeWhatsAppPhone(rawPhone);
+        if (!normalizedPhone.isValid) {
           throw new Error(
-            `Invalid recipient phone number format: '${rawPhone}'`,
+            `Invalid recipient phone number format: '${rawPhone}'. Use a 10-digit Indian number or include the full country code.`,
           );
         }
+        // Evolution expects digits only; normalization adds the country code
+        // once and strips presentation characters such as spaces and '+'.
+        const recipientPhone = normalizedPhone.digits;
 
-        const captionText = `Payment received successfully.
+        const caption = customCaption || `Payment received successfully.
         
 Shaivik Technologies subscription invoice is attached.
 
@@ -703,14 +712,14 @@ Thank you for choosing Shaivik Technologies.`;
             mediatype: "document",
             mimetype: "application/pdf",
             fileName: `Shaivik-Technologies-${invoiceNumber}.pdf`,
-            caption: captionText,
+            caption,
           });
 
           const messageId =
             sendResult?.key?.id || sendResult?.id || `MSG-${Date.now()}`;
 
           await this.dataSource.query(
-            `UPDATE invoices 
+            `UPDATE ${recordTable}
              SET whatsapp_connection_id = $1,
                  whatsapp_message_id = $2,
                  whatsapp_delivery_status = 'SENT',
@@ -728,7 +737,7 @@ Thank you for choosing Shaivik Technologies.`;
             `[INVOICE WHATSAPP SUCCESS] Invoice ${invoiceNumber} sent to WhatsApp! Message ID: ${messageId}`,
           );
           sentSuccess = true;
-          break;
+          return { sent: true, messageId };
         } catch (err) {
           console.error(
             `[INVOICE WHATSAPP ERROR] Instance '${instanceName}' failed:`,
@@ -800,13 +809,14 @@ Thank you for choosing Shaivik Technologies.`;
         );
 
         await this.dataSource.query(
-          `UPDATE invoices 
+          `UPDATE ${recordTable}
            SET whatsapp_delivery_status = 'FAILED',
                whatsapp_delivery_error = $1,
                updated_at = CURRENT_TIMESTAMP 
            WHERE id = $2`,
           [userFacingError, invoiceRecord.id],
         );
+        return { sent: false, error: userFacingError };
       }
     } catch (outerErr) {
       console.error(
@@ -814,13 +824,14 @@ Thank you for choosing Shaivik Technologies.`;
         outerErr.message,
       );
       await this.dataSource.query(
-        `UPDATE invoices 
+        `UPDATE ${recordTable}
          SET whatsapp_delivery_status = 'FAILED',
              whatsapp_delivery_error = $1,
              updated_at = CURRENT_TIMESTAMP 
          WHERE id = $2`,
         [outerErr.message, invoiceRecord.id],
       );
+      return { sent: false, error: outerErr.message };
     }
   }
 
@@ -924,4 +935,5 @@ Thank you for choosing Shaivik Technologies.`;
     );
     return res[0] || null;
   }
+
 }

@@ -1,43 +1,24 @@
-import { body } from "express-validator";
+import Joi from "joi";
+import { validate } from "../../../../common/middleware/validate.middleware.js";
 
-export const createOrganizationValidator = [
-  body("name")
-    .trim()
-    .notEmpty()
-    .withMessage("Organization name is required.")
-    .isLength({ min: 3, max: 100 })
-    .withMessage("Organization name must be between 3 and 100 characters."),
+export const createOrganizationValidator = validate(
+  Joi.object({
+    name: Joi.string().trim().min(3).max(100).required(),
+    ownerEmail: Joi.string().trim().email().required(),
+    website: Joi.string().uri().allow("").optional(),
+    logo: Joi.string().uri().allow("").optional(),
+    description: Joi.string().max(500).allow("").optional(),
+    permissions: Joi.array().items(Joi.string().uuid()).default([]),
+  }),
+);
 
-  body("ownerEmail")
-    .trim()
-    .notEmpty()
-    .withMessage("Owner email is required.")
-    .isEmail()
-    .withMessage("Invalid owner email address."),
-
-  body("website").optional().isURL().withMessage("Invalid website URL."),
-
-  body("logo").optional().isURL().withMessage("Invalid logo URL."),
-
-  body("description")
-    .optional()
-    .isLength({ max: 500 })
-    .withMessage("Description cannot exceed 500 characters."),
-];
-
-export const updateOrganizationValidator = [
-  body("name")
-    .optional()
-    .trim()
-    .isLength({ min: 3, max: 100 })
-    .withMessage("Organization name must be between 3 and 100 characters."),
-
-  body("website").optional().isURL().withMessage("Invalid website URL."),
-
-  body("logo").optional().isURL().withMessage("Invalid logo URL."),
-
-  body("description")
-    .optional()
-    .isLength({ max: 500 })
-    .withMessage("Description cannot exceed 500 characters."),
-];
+export const updateOrganizationValidator = validate(
+  Joi.object({
+    name: Joi.string().trim().min(3).max(100).optional(),
+    ownerId: Joi.string().uuid().allow(null).optional(),
+    website: Joi.string().uri().allow("").optional(),
+    logo: Joi.string().uri().allow("").optional(),
+    description: Joi.string().max(500).allow("").optional(),
+    status: Joi.string().valid("ACTIVE", "INACTIVE").optional(),
+  }).min(1),
+);

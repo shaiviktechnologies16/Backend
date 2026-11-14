@@ -48,7 +48,7 @@ export const sanitizeUploadedFilename = (originalFilenameString) => {
   const baseFilenameOnly = path.basename(normalizedSeparatorsFilename);
 
   const strippedPathTraversalFilename = baseFilenameOnly.replace(
-    /(\.\.[\/\\])+/g,
+    /(\.\.[/\\])+/g,
     "",
   );
 
@@ -114,6 +114,72 @@ export const validateUploadedFileMimeType = (mimeTypeString) => {
   }
 
   return UploadRules.allowedMimeTypes.includes(normalizedMimeType);
+};
+
+export const validateUploadedFileContent = (fileBuffer, mimeTypeString) => {
+  if (!Buffer.isBuffer(fileBuffer) || fileBuffer.length === 0) return false;
+  const mimeType = String(mimeTypeString || "").toLowerCase().trim();
+  const startsWith = (...bytes) => bytes.every((byte, index) => fileBuffer[index] === byte);
+  const hasAsciiAt = (text, offset = 0) =>
+    fileBuffer.subarray(offset, offset + text.length).toString("ascii") === text;
+  const containsAscii = (text) => fileBuffer.includes(Buffer.from(text, "ascii"));
+
+  if (mimeType === "image/jpeg") return startsWith(0xff, 0xd8, 0xff);
+  if (mimeType === "image/png") {
+    return startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+  }
+  if (mimeType === "image/webp") {
+    return hasAsciiAt("RIFF") && hasAsciiAt("WEBP", 8);
+  }
+  if (mimeType === "image/gif") {
+    return hasAsciiAt("GIF87a") || hasAsciiAt("GIF89a");
+  }
+  if (mimeType === "application/pdf") return hasAsciiAt("%PDF-");
+  if (mimeType === "audio/wav" || mimeType === "audio/x-wav" || mimeType === "audio/wave") {
+    return hasAsciiAt("RIFF") && hasAsciiAt("WAVE", 8);
+  }
+  if (mimeType === "audio/mpeg" || mimeType === "audio/mp3") {
+    return hasAsciiAt("ID3") || (fileBuffer[0] === 0xff && (fileBuffer[1] & 0xe0) === 0xe0);
+  }
+  if (mimeType === "audio/aac") {
+    return fileBuffer[0] === 0xff && (fileBuffer[1] & 0xf6) === 0xf0;
+  }
+  if (mimeType === "audio/ogg") return hasAsciiAt("OggS");
+  if (mimeType === "audio/webm") return startsWith(0x1a, 0x45, 0xdf, 0xa3);
+  if (mimeType === "audio/flac") return hasAsciiAt("fLaC");
+  if (mimeType === "audio/m4a" || mimeType === "audio/x-m4a" || mimeType === "audio/mp4") {
+    return hasAsciiAt("ftyp", 4);
+  }
+
+  const isZip = startsWith(0x50, 0x4b, 0x03, 0x04);
+  if (mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+    return isZip && containsAscii("word/") && containsAscii("[Content_Types].xml");
+  }
+  if (mimeType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
+    return isZip && containsAscii("xl/") && containsAscii("[Content_Types].xml");
+  }
+  if (mimeType === "application/vnd.openxmlformats-officedocument.presentationml.presentation") {
+    return isZip && containsAscii("ppt/") && containsAscii("[Content_Types].xml");
+  }
+  if (
+    mimeType === "application/msword" ||
+    mimeType === "application/vnd.ms-excel" ||
+    mimeType === "application/vnd.ms-powerpoint"
+  ) {
+    return startsWith(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1);
+  }
+
+  if (mimeType === "text/plain" || mimeType === "text/csv") {
+    if (fileBuffer.includes(0)) return false;
+    try {
+      new TextDecoder("utf-8", { fatal: true }).decode(fileBuffer);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
 };
 
 export const optimizeUploadedImageBufferToUnderFiveMegabytes = async (

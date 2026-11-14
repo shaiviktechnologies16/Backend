@@ -21,11 +21,24 @@ export default function createWhatsappConnectionRoutes(
   rbacRepository,
   organizationFeatureAccessRepository,
   entitlementMiddleware,
+  evolutionWebhookAuthMiddleware,
 ) {
   const router = express.Router();
 
   router.post(
     "/webhook/evolution",
+    evolutionWebhookAuthMiddleware || ((req, res, next) => {
+      if (process.env.NODE_ENV === "production") {
+        return res.status(503).json({
+          success: false,
+          error: {
+            code: "EVOLUTION_WEBHOOK_AUTH_UNAVAILABLE",
+            message: "WhatsApp webhook authentication is not configured.",
+          },
+        });
+      }
+      return next();
+    }),
     whatsappConnectionController.evolutionWebhook,
   );
 

@@ -9,6 +9,12 @@ import { AppError } from "../../../../common/errors/AppError.js";
 import { ValidationError } from "../../../../common/errors/ValidationError.js";
 import { AI_VIDEO_SCENE_STATUS } from "../../domain/constants/ai-video.constants.js";
 
+const testImages = {
+  jpeg: Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00]),
+  png: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  webp: Buffer.from("RIFF0000WEBP"),
+};
+
 function createMockStorageProvider() {
   const storedFiles = [];
   return {
@@ -219,7 +225,7 @@ test("UploadCharacterReferenceImageUseCase: successful uploads for JPG, PNG, WEB
       userId: "user-1",
       organizationId: "org-1",
       file: {
-        buffer: Buffer.from("jpg-data"),
+        buffer: testImages.jpeg,
         originalname: "hero.jpg",
         mimetype: "image/jpeg",
         size: 8,
@@ -238,7 +244,7 @@ test("UploadCharacterReferenceImageUseCase: successful uploads for JPG, PNG, WEB
       userId: "user-1",
       organizationId: "org-1",
       file: {
-        buffer: Buffer.from("png-data"),
+        buffer: testImages.png,
         originalname: "character.png",
         mimetype: "image/png",
         size: 8,
@@ -255,7 +261,7 @@ test("UploadCharacterReferenceImageUseCase: successful uploads for JPG, PNG, WEB
       userId: "user-1",
       organizationId: "org-1",
       file: {
-        buffer: Buffer.from("webp-data"),
+        buffer: testImages.webp,
         originalname: "avatar.webp",
         mimetype: "image/webp",
         size: 9,
@@ -272,7 +278,7 @@ test("UploadCharacterReferenceImageUseCase: successful uploads for JPG, PNG, WEB
       userId: "user-1",
       organizationId: "org-1",
       file: {
-        buffer: Buffer.from("data"),
+        buffer: testImages.png,
         originalname: "../../hack.png",
         mimetype: "image/png",
         size: 4,
@@ -354,7 +360,7 @@ test("VideoCharacterController: uploadReferenceImage method", async () => {
     context: { organization: { id: "org-1" } },
     user: { id: "user-1" },
     file: {
-      buffer: Buffer.from("character-image-content"),
+      buffer: testImages.png,
       originalname: "character.png",
       mimetype: "image/png",
       size: 23,

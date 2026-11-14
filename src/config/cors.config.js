@@ -2,29 +2,34 @@ import cors from "cors";
 import envConfig from "./env.config.js";
 
 export const configureCorsPolicy = () => {
-  const allowedOriginList =
-    envConfig.frontend?.corsAllowedOrigins?.length > 0
-      ? envConfig.frontend.corsAllowedOrigins
-      : ["http://localhost:3000", "http://localhost:3001"];
-
-  const defaultAllowedOrigins = [
-    "http://localhost:3000",
-    "http://localhost:3001",
-    "http://127.0.0.1:3000",
-    "http://127.0.0.1:3001",
+  const productionDefaultOrigins = [
     "https://admin.shaiviktechnologies.in",
     "https://shaiviktechnologies.in",
     "https://www.shaiviktechnologies.in",
   ];
+  const developmentDefaultOrigins = [
+    "http://localhost:3000",
+    "http://localhost:3001",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:3001",
+    ...productionDefaultOrigins,
+  ];
 
-  const fullAllowedOrigins = Array.from(
-    new Set([...allowedOriginList, ...defaultAllowedOrigins]),
+  const configuredOrigins = envConfig.frontend?.corsAllowedOrigins || [];
+  const defaultOrigins =
+    process.env.NODE_ENV === "production"
+      ? productionDefaultOrigins
+      : developmentDefaultOrigins;
+  // An explicit allowlist replaces defaults so operators can actually narrow
+  // production origins instead of silently retaining localhost or old domains.
+  const fullAllowedOrigins = new Set(
+    configuredOrigins.length > 0 ? configuredOrigins : defaultOrigins,
   );
 
   return cors((req, callback) => {
     const incomingRequestOrigin = req.header("Origin");
 
-    // Public chat and public embed endpoints must allow any origin (e.g. client websites embedding the widget)
+    // Public chat and embed endpoints allow cross-origin requests without cookies.
     const requestPath = req.path || req.originalUrl || req.url || "";
     const isPublicEndpoint =
       requestPath.startsWith("/api/public") ||
@@ -33,9 +38,9 @@ export const configureCorsPolicy = () => {
     if (isPublicEndpoint) {
       return callback(null, {
         origin: incomingRequestOrigin || true,
-        credentials: true,
+        credentials: false,
         exposedHeaders: ["x-visitor-id", "x-conversation-id"],
-        methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        methods: ["GET", "POST", "OPTIONS"],
         allowedHeaders: [
           "Content-Type",
           "Authorization",
@@ -63,7 +68,7 @@ export const configureCorsPolicy = () => {
     // Allow request if origin is in allowed origins list or in local environment
     if (
       process.env.NODE_ENV !== "production" ||
-      fullAllowedOrigins.includes(incomingRequestOrigin)
+      fullAllowedOrigins.has(incomingRequestOrigin)
     ) {
       return callback(null, {
         origin: incomingRequestOrigin || true,

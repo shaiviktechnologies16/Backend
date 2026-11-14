@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createOrganizationRequestScopeMiddleware } from "../../../../common/middleware/organization-request-scope.middleware.js";
 
 import {
   addMemberValidator,
@@ -9,19 +10,41 @@ const createOrganizationMemberRoutes = (
   organizationMemberController,
   authMiddleware,
   entitlementMiddleware,
+  organizationContextMiddleware,
+  viewPermissionMiddleware,
+  updatePermissionMiddleware,
+  whatsappViewPermissionMiddleware,
 ) => {
   const router = Router();
+  const organizationScope = createOrganizationRequestScopeMiddleware(
+    organizationContextMiddleware,
+  );
+  const viewOrganization = [
+    authMiddleware,
+    ...organizationScope,
+    viewPermissionMiddleware,
+  ];
+  const updateOrganization = [
+    authMiddleware,
+    ...organizationScope,
+    updatePermissionMiddleware,
+  ];
+  const viewWhatsappSettings = [
+    authMiddleware,
+    ...organizationScope,
+    whatsappViewPermissionMiddleware,
+  ];
 
   const checkMemberLimit = (req, res, next) => {
     if (!entitlementMiddleware) return next();
     entitlementMiddleware.enforceResourceLimit("TEAM_MEMBERS")(req, res, next);
   };
 
-  router.get("/", authMiddleware, organizationMemberController.getMembers);
+  router.get("/", ...viewOrganization, organizationMemberController.getMembers);
 
   router.post(
     "/",
-    authMiddleware,
+    ...updateOrganization,
     checkMemberLimit,
     addMemberValidator,
     organizationMemberController.addMember,
@@ -29,38 +52,38 @@ const createOrganizationMemberRoutes = (
 
   router.patch(
     "/:userId/role",
-    authMiddleware,
+    ...updateOrganization,
     updateMemberRoleValidator,
     organizationMemberController.updateMemberRole,
   );
 
   router.get(
     "/:userId/permissions",
-    authMiddleware,
+    ...viewOrganization,
     organizationMemberController.getMemberPermissions,
   );
 
   router.patch(
     "/:userId/permissions",
-    authMiddleware,
+    ...updateOrganization,
     organizationMemberController.updateMemberPermissions,
   );
 
   router.delete(
     "/:userId",
-    authMiddleware,
+    ...updateOrganization,
     organizationMemberController.removeMember,
   );
 
   router.get(
     "/enquiry-notification-recipients",
-    authMiddleware,
+    ...viewWhatsappSettings,
     organizationMemberController.getEnquiryNotificationRecipients,
   );
 
   router.patch(
     "/enquiry-notification-recipients",
-    authMiddleware,
+    ...updateOrganization,
     organizationMemberController.updateEnquiryNotificationRecipients,
   );
   return router;

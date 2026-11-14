@@ -198,7 +198,9 @@ test("OpenAIProvider: passes AbortSignal to client.chat.completions.create", asy
   provider.getClient = async () => mockClient;
 
   const controller = new AbortController();
-  for await (const _ of provider.stream([{ role: "user", content: "Hi" }], { signal: controller.signal })) {}
+  for await (const _ of provider.stream([{ role: "user", content: "Hi" }], { signal: controller.signal })) {
+    void _;
+  }
 
   assert.equal(passedSignal, controller.signal, "AbortSignal should be passed directly to OpenAI client create()");
 });

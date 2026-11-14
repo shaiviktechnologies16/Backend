@@ -2,6 +2,10 @@ import OpenAI, { toFile } from "openai";
 import { VideoImageProvider } from "../../domain/providers/video-image.provider.js";
 import { VideoImagePromptBuilder } from "../../domain/services/video-image-prompt.builder.js";
 import { AppError } from "../../../../common/errors/AppError.js";
+import {
+  resolveSafeHttpTarget,
+  safeHttpRequest,
+} from "../../../../common/utils/safe-http-request.util.js";
 import { UploadPurpose } from "../../../upload/domain/constants/upload-purpose.js";
 
 /**
@@ -135,9 +139,22 @@ export class OpenAiImageProvider extends VideoImageProvider {
   async fetchReferenceImageBuffer(url) {
     this.validateUrlForSsrf(url);
     try {
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(10000),
-      });
+      let resolvedTarget;
+      try {
+        resolvedTarget = await resolveSafeHttpTarget(url);
+      } catch (error) {
+        throw new AppError(
+          error.message || "Reference image URL is invalid or restricted.",
+          403,
+          "REFERENCE_IMAGE_UNAVAILABLE",
+        );
+      }
+
+      const res = await safeHttpRequest(
+        resolvedTarget.url,
+        { signal: AbortSignal.timeout(10000) },
+        { resolvedTarget, maxResponseBytes: 10 * 1024 * 1024 },
+      );
       if (!res.ok) {
         throw new AppError(
           `Reference image download failed with HTTP status ${res.status}`,

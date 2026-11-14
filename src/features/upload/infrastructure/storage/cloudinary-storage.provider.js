@@ -6,6 +6,7 @@ import http from "http";
 import https from "https";
 import { StorageProvider } from "./storage.provider.js";
 import { AppError } from "../../../../common/errors/AppError.js";
+import { UploadPurpose } from "../../domain/constants/upload-purpose.js";
 
 export class CloudinaryStorageProvider extends StorageProvider {
   constructor() {
@@ -30,6 +31,7 @@ export class CloudinaryStorageProvider extends StorageProvider {
     projectId,
   }) {
     try {
+      const isPrivateKnowledgeFile = purpose === UploadPurpose.KNOWLEDGE_FILE;
       const folderParts = [
         "shaivik-ai",
         purpose,
@@ -39,9 +41,13 @@ export class CloudinaryStorageProvider extends StorageProvider {
 
       const folder = folderParts.join("/");
 
-      const publicId = `${Date.now()}-${originalName
+      const basePublicId = `${Date.now()}-${originalName
         .replace(/\.[^/.]+$/, "")
         .replace(/[^a-zA-Z0-9-_]/g, "-")}`;
+      // Cloudinary raw assets require the extension to be part of the public ID.
+      const publicId = isPrivateKnowledgeFile
+        ? `${basePublicId}${path.extname(originalName || "").toLowerCase() || ".bin"}`
+        : basePublicId;
 
       const result = await new Promise((resolve, reject) => {
         let isSettled = false;
@@ -62,7 +68,8 @@ export class CloudinaryStorageProvider extends StorageProvider {
           {
             folder,
             public_id: publicId,
-            resource_type: "auto",
+            resource_type: isPrivateKnowledgeFile ? "raw" : "auto",
+            ...(isPrivateKnowledgeFile ? { type: "authenticated" } : {}),
             use_filename: false,
             unique_filename: false,
           },
@@ -83,10 +90,15 @@ export class CloudinaryStorageProvider extends StorageProvider {
         uploadStream.end(buffer);
       });
 
+      const storageKey = result.public_id;
+      const url = isPrivateKnowledgeFile
+        ? this.getPrivateDownloadUrl(storageKey, originalName)
+        : result.secure_url;
+
       return {
         provider: "CLOUDINARY",
-        key: result.public_id,
-        url: result.secure_url,
+        key: storageKey,
+        url,
       };
     } catch (error) {
       console.error("Cloudinary upload failed:", error);
@@ -95,14 +107,18 @@ export class CloudinaryStorageProvider extends StorageProvider {
     }
   }
 
-  async delete(key) {
+  async delete(key, purpose = null) {
     if (!key) {
       return;
     }
 
     try {
       await this.cloudinary.uploader.destroy(key, {
-        resource_type: "image",
+        resource_type:
+          purpose === UploadPurpose.KNOWLEDGE_FILE ? "raw" : "image",
+        ...(purpose === UploadPurpose.KNOWLEDGE_FILE
+          ? { type: "authenticated" }
+          : {}),
         invalidate: true,
       });
     } catch (error) {
@@ -121,6 +137,33 @@ export class CloudinaryStorageProvider extends StorageProvider {
     });
   }
 
+  getResourceType(uploadRecord) {
+    const urlResourceType = uploadRecord.storageUrl?.match(
+      /\/(image|video|raw)\/(?:upload|private|authenticated|download)(?:\/|[?#]|$)/i,
+    )?.[1]?.toLowerCase();
+    if (urlResourceType) return urlResourceType;
+
+    if (uploadRecord.mimeType?.startsWith("image/")) return "image";
+    if (
+      uploadRecord.mimeType?.startsWith("audio/") ||
+      uploadRecord.mimeType?.startsWith("video/")
+    ) {
+      return "video";
+    }
+    return "raw";
+  }
+
+  getPrivateDownloadUrl(storageKey, originalName, resourceType = "raw") {
+    const format = path.extname(originalName || "").slice(1) || "bin";
+    return this.cloudinary.utils.private_download_url(storageKey, format, {
+      resource_type: resourceType,
+      type: "authenticated",
+      secure: true,
+      attachment: true,
+      expires_at: Math.floor(Date.now() / 1000) + 300,
+    });
+  }
+
   async downloadToTemp(uploadRecord, targetFilePath) {
     // 1. If key exists locally (e.g. testing fallback), check disk existence
     if (uploadRecord.storageKey) {
@@ -136,7 +179,15 @@ export class CloudinaryStorageProvider extends StorageProvider {
     }
 
     // 2. Resolve download URL
-    let url = uploadRecord.storageUrl;
+    let url =
+      uploadRecord.purpose === UploadPurpose.KNOWLEDGE_FILE &&
+      uploadRecord.storageKey
+        ? this.getPrivateDownloadUrl(
+            uploadRecord.storageKey,
+            uploadRecord.originalName,
+            this.getResourceType(uploadRecord),
+          )
+        : uploadRecord.storageUrl;
     if (!url && uploadRecord.storageKey) {
       url = await this.getUrl(uploadRecord.storageKey);
     }

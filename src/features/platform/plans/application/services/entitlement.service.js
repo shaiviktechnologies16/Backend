@@ -579,6 +579,123 @@ export class EntitlementService {
     return this.getEntitlements(organizationId);
   }
 
+  async changeSubscriptionForPayment(
+    paymentOrderId,
+    organizationId,
+    targetPlanId,
+    billingInterval = "MONTHLY",
+  ) {
+    let planCode = null;
+
+    await this.dataSource.transaction(async (manager) => {
+      // Claim the payment in the same transaction as the subscription update.
+      // Concurrent webhook and browser verification requests therefore apply it once.
+      const claimed = await manager.query(
+        `
+        INSERT INTO payment_entitlement_applications (payment_order_id)
+        VALUES ($1)
+        ON CONFLICT (payment_order_id) DO NOTHING
+        RETURNING payment_order_id
+        `,
+        [paymentOrderId],
+      );
+      if (claimed.length === 0) return;
+
+      const planRows = await manager.query(
+        "SELECT id, code FROM plans WHERE id = $1 AND is_active = true AND is_archived = false LIMIT 1",
+        [targetPlanId],
+      );
+      if (planRows.length === 0) {
+        throw new AppError(
+          "Invalid or inactive plan selected.",
+          400,
+          "INVALID_PLAN",
+        );
+      }
+      const plan = planRows[0];
+      planCode = plan.code;
+
+      const currentRows = await manager.query(
+        `
+        SELECT s.status AS subscription_status, p.code AS plan_code
+        FROM subscriptions s
+        LEFT JOIN plans p ON p.id = s.plan_id
+        WHERE s.organization_id = $1
+        LIMIT 1
+        `,
+        [organizationId],
+      );
+      const currentSub = currentRows[0];
+      const isCurrentPaidActive =
+        currentSub?.subscription_status === "ACTIVE" &&
+        currentSub?.plan_code !== "FREE";
+
+      if (isCurrentPaidActive && plan.code === "FREE") {
+        throw new AppError(
+          "Cannot switch to the Free plan while an active paid subscription is in effect.",
+          400,
+          "FREE_PLAN_RESTRICTED",
+        );
+      }
+
+      const periodEndInterval =
+        billingInterval === "QUARTERLY"
+          ? "3 months"
+          : billingInterval === "YEARLY"
+            ? "1 year"
+            : "1 month";
+
+      await manager.query(
+        "UPDATE organizations SET plan_id = $1 WHERE id = $2",
+        [plan.id, organizationId],
+      );
+      await manager.query(
+        `
+        INSERT INTO subscriptions (organization_id, plan_id, status, billing_interval, current_period_start, current_period_end)
+        VALUES ($1, $2, 'ACTIVE', $3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '${periodEndInterval}')
+        ON CONFLICT (organization_id) DO UPDATE SET
+          plan_id = EXCLUDED.plan_id,
+          status = 'ACTIVE',
+          billing_interval = EXCLUDED.billing_interval,
+          current_period_start = CASE
+            WHEN subscriptions.plan_id = EXCLUDED.plan_id AND subscriptions.status = 'ACTIVE' AND subscriptions.current_period_end IS NOT NULL AND subscriptions.current_period_end > CURRENT_TIMESTAMP
+            THEN subscriptions.current_period_start
+            ELSE CURRENT_TIMESTAMP
+          END,
+          current_period_end = CASE
+            WHEN subscriptions.plan_id = EXCLUDED.plan_id AND subscriptions.status = 'ACTIVE' AND subscriptions.current_period_end IS NOT NULL AND subscriptions.current_period_end > CURRENT_TIMESTAMP
+            THEN subscriptions.current_period_end + INTERVAL '${periodEndInterval}'
+            ELSE CURRENT_TIMESTAMP + INTERVAL '${periodEndInterval}'
+          END,
+          updated_at = CURRENT_TIMESTAMP
+        `,
+        [organizationId, plan.id, billingInterval],
+      );
+    });
+
+    if (this.organizationModelEntitlementService) {
+      try {
+        const planRows = await this.dataSource.query(
+          "SELECT code FROM plans WHERE id = $1 LIMIT 1",
+          [targetPlanId],
+        );
+        planCode = planCode || planRows[0]?.code;
+        if (planCode) {
+          await this.organizationModelEntitlementService.syncOrganizationModelEntitlements(
+            { organizationId, planCode },
+          );
+        }
+      } catch (err) {
+        console.error(
+          "Failed to sync AI model entitlements after payment:",
+          err?.message || err,
+        );
+      }
+    }
+
+    return this.getEntitlements(organizationId);
+  }
+
   async resetDevSubscription(organizationId) {
     const isDevEnv =
       process.env.NODE_ENV === "development" ||

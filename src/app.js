@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "fs";
 import helmet from "helmet";
 import cors from "cors";
 import { configureCorsPolicy } from "./config/cors.config.js";
@@ -20,6 +21,7 @@ import { createAdminAuthRoutes } from "./features/admin/admin-auth/presentation/
 import { authenticate } from "./common/middleware/auth.middleware.js";
 import createOrganizationInvitationRoutes from "./features/organization-invitations/presentation/routes/organization-invitation.routes.js";
 import { requirePlatformRole } from "./features/admin/presentation/middleware/require-platform-role.middleware.js";
+import { requirePermission } from "./features/admin/presentation/middleware/require-permission.middleware.js";
 import { PlatformRole } from "./features/admin/domain/constants/platform-role.js";
 import { createContextTestRoutes } from "./features/shared/context/presentation/routes/context-test.routes.js";
 import { createCompanyProfileRoutes } from "./features/workspace/company/presentation/routes/company-profile.routes.js";
@@ -64,6 +66,7 @@ import { createPublicProjectRequestRoutes } from "./features/lead/presentation/r
 import { createPublicTTSRoutes } from "./features/tts/routes/public-tts.routes.js";
 import { createOrganizationEnquiriesRoutes } from "./features/lead/presentation/routes/organization-enquiries.routes.js";
 import createAiVideoRoutes from "./features/ai-video/presentation/routes/ai-video.routes.js";
+import { createQuotationRoutes } from "./features/quotation/presentation/routes/quotation.routes.js";
 import {
   userRepository,
   jwtService,
@@ -104,18 +107,89 @@ import {
   whatsappModule,
   leadModule,
   aiVideoModule,
+  quotationModule,
 } from "./container/services.js";
 import { errorMiddleware } from "./common/middleware/error.middleware.js";
 import { createEntitlementMiddleware } from "./common/middleware/entitlement.middleware.js";
-import { getPoolDiagnostics } from "./database/datasource.js";
+import { AppDataSource, getPoolDiagnostics } from "./database/datasource.js";
+import { redisClient } from "./infrastructure/redis/redis.client.js";
+import { createPublicRateLimit } from "./common/middleware/public-rate-limit.middleware.js";
+import { createEvolutionWebhookAuthMiddleware } from "./features/whatsapp/presentation/middleware/evolution-webhook-auth.middleware.js";
+import { createOrganizationRequestScopeMiddleware } from "./common/middleware/organization-request-scope.middleware.js";
+import envConfig from "./config/env.config.js";
 
 const app = express();
-app.set("trust proxy", true);
+const publicLeadRateLimit = createPublicRateLimit({
+  keyPrefix: "public:lead-submission",
+  maxAttempts: 5,
+  windowSeconds: 15 * 60,
+});
+const publicTtsGenerationRateLimit = createPublicRateLimit({
+  keyPrefix: "public:tts-generation",
+  maxAttempts: 5,
+  windowSeconds: 24 * 60 * 60,
+  globalMaxAttempts: Number(process.env.TTS_DEMO_GLOBAL_DAILY_LIMIT || 40),
+});
+const publicAnalyticsRateLimit = createPublicRateLimit({
+  keyPrefix: "public:analytics",
+  maxAttempts: 120,
+  windowSeconds: 60,
+});
+const evolutionWebhookAuthMiddleware =
+  createEvolutionWebhookAuthMiddleware(envConfig.evolution.webhookSecret);
+const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
+if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0) {
+  throw new Error("TRUST_PROXY_HOPS must be a non-negative integer.");
+}
+app.set("trust proxy", trustProxyHops > 0 ? trustProxyHops : false);
 
 const authMiddleware = authenticate(userRepository, jwtService);
 const entitlementMiddleware = createEntitlementMiddleware(
   planModule.entitlementService,
 );
+const requireOrganizationViewPermission = requirePermission({
+  getUserPermissionsUseCase: adminModule.getUserPermissionsUseCase,
+  workspaceMemberPermissionRepository:
+    contextModule.workspaceMemberPermissionRepository,
+  organizationMemberRepository:
+    organizationMemberModule.organizationMemberRepository,
+  rbacRepository,
+  permission: "organizations.view",
+  allowOrganizationOwner: true,
+});
+const requireOrganizationUpdatePermission = requirePermission({
+  getUserPermissionsUseCase: adminModule.getUserPermissionsUseCase,
+  workspaceMemberPermissionRepository:
+    contextModule.workspaceMemberPermissionRepository,
+  organizationMemberRepository:
+    organizationMemberModule.organizationMemberRepository,
+  rbacRepository,
+  permission: "organizations.update",
+  allowOrganizationOwner: true,
+});
+const requireWhatsappViewPermission = requirePermission({
+  getUserPermissionsUseCase: adminModule.getUserPermissionsUseCase,
+  workspaceMemberPermissionRepository:
+    contextModule.workspaceMemberPermissionRepository,
+  organizationMemberRepository:
+    organizationMemberModule.organizationMemberRepository,
+  rbacRepository,
+  permission: "whatsapp.view",
+  allowOrganizationOwner: true,
+});
+const requireOrganizationFeaturePlatformRole = requirePlatformRole(
+  adminModule.requirePlatformRoleUseCase,
+  [PlatformRole.PLATFORM_ADMIN, PlatformRole.PLATFORM_MANAGER],
+);
+const requireTtsManagePermission = requirePermission({
+  getUserPermissionsUseCase: adminModule.getUserPermissionsUseCase,
+  workspaceMemberPermissionRepository:
+    contextModule.workspaceMemberPermissionRepository,
+  organizationMemberRepository:
+    organizationMemberModule.organizationMemberRepository,
+  rbacRepository,
+  permission: "tts.manage",
+});
 
 const corsMiddleware = configureCorsPolicy();
 app.use(corsMiddleware);
@@ -129,13 +203,53 @@ app.use(
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
+const publicUploadsStatic = express.static(path.join(__dirname, "../uploads"));
+app.use("/uploads", (req, res, next) => {
+  let requestPath;
+  try {
+    requestPath = req.path || "";
+    // Decode repeatedly so encoded separators and traversal cannot bypass the
+    // private directory check before express.static normalizes the path.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const decodedPath = decodeURIComponent(requestPath);
+      if (decodedPath === requestPath) break;
+      requestPath = decodedPath;
+    }
+    if (/%[0-9a-f]{2}/i.test(requestPath)) {
+      return res.status(400).json({ success: false, message: "Invalid upload path." });
+    }
+  } catch {
+    return res.status(400).json({ success: false, message: "Invalid upload path." });
+  }
+
+  const normalizedPath = path.posix.normalize(`/${requestPath.replace(/\\/g, "/")}`);
+  const pathSegments = normalizedPath.split("/").filter(Boolean);
+  const isPrivateUploadPath = pathSegments.some((segment) =>
+    ["INVOICES", "KNOWLEDGE_FILE"].includes(segment.toUpperCase()),
+  );
+  if (isPrivateUploadPath) {
+    return res.status(404).json({
+      success: false,
+      message: "The requested file was not found.",
+    });
+  }
+
+  return next();
+}, publicUploadsStatic);
+
+// Preserve the exact bytes Razorpay signs. Parsing or sanitizing this payload
+// before signature verification invalidates its HMAC.
+app.use(
+  "/api/v1/payments/webhook",
+  express.raw({ type: "application/json", limit: "1mb" }),
+);
 
 // Global body parser with strict 100kb limit for general application security.
 // Routes handling large payloads (such as TTS routes for reference audio) use route-specific parsers.
 app.use((req, res, next) => {
   const url = req.originalUrl || req.url || req.path || "";
   if (
+    url.startsWith("/api/v1/payments/webhook") ||
     url.startsWith("/api/v1/tts") ||
     url.startsWith("/api/v1/public/tts") ||
     url.startsWith("/api/public/tts") ||
@@ -145,25 +259,32 @@ app.use((req, res, next) => {
   }
   return express.json()(req, res, next);
 });
-app.use(sanitizeRequestBodyMiddleware);
+app.use((req, res, next) => {
+  if ((req.originalUrl || req.url || "").startsWith("/api/v1/payments/webhook")) {
+    return next();
+  }
+  return sanitizeRequestBodyMiddleware(req, res, next);
+});
 
 app.use(
   "/api/v1/payments",
   createPaymentRoutes({
     paymentController: paymentModule.paymentController,
-    authMiddleware,
+    middleware: contextModule.middlewares.workspaceContextMiddleware,
   }),
 );
 
 // Razorpay Standard Web Checkout Endpoints
 app.post(
   "/api/create-order",
+  ...contextModule.middlewares.workspaceContextMiddleware,
   createPaymentOrderValidator,
   paymentModule.paymentController.createOrder,
 );
 
 app.post(
   "/api/verify-payment",
+  ...contextModule.middlewares.workspaceContextMiddleware,
   verifyPaymentValidator,
   paymentModule.paymentController.verifyPayment,
 );
@@ -178,13 +299,26 @@ app.get(["/analytics.js", "/public/analytics.js"], (req, res) => {
   res.status(404).send("// analytics.js not found");
 });
 
-app.get("/health", (req, res) => {
+app.get("/health", async (req, res) => {
   const pool = getPoolDiagnostics();
-  res.status(200).json({
-    success: true,
-    status: "healthy",
+  const redisConnected = Boolean(redisClient?.isOpen);
+  let databaseConnected = false;
+  try {
+    await AppDataSource.query("SELECT 1");
+    databaseConnected = true;
+  } catch {
+    databaseConnected = false;
+  }
+  const redisRequired = process.env.NODE_ENV === "production";
+  const healthy =
+    pool.initialized &&
+    databaseConnected &&
+    (!redisRequired || redisConnected);
+  return res.status(healthy ? 200 : 503).json({
+    success: healthy,
+    status: healthy ? "healthy" : "unavailable",
     database: {
-      status: pool.initialized ? "connected" : "disconnected",
+      status: databaseConnected ? "connected" : "disconnected",
       pool: {
         total: pool.totalCount,
         idle: pool.idleCount,
@@ -192,24 +326,27 @@ app.get("/health", (req, res) => {
         max: pool.maxLimit,
       },
     },
+    redis: { status: redisConnected ? "connected" : "disconnected" },
   });
 });
 
-app.get("/api/test/company-services", (req, res) => {
-  res.json({
-    success: true,
-    data: {
-      services: [
-        "Mobile App Development",
-        "Website Development",
-        "UI/UX Design",
-        "AI Solutions",
-        "Cloud Services",
-        "Digital Marketing",
-      ],
-    },
+if (process.env.NODE_ENV !== "production") {
+  app.get("/api/test/company-services", (req, res) => {
+    res.json({
+      success: true,
+      data: {
+        services: [
+          "Mobile App Development",
+          "Website Development",
+          "UI/UX Design",
+          "AI Solutions",
+          "Cloud Services",
+          "Digital Marketing",
+        ],
+      },
+    });
   });
-});
+}
 
 app.use(
   "/api/v1/public/config",
@@ -224,6 +361,7 @@ app.use(
   "/api/v1/public/enquiries",
   createPublicEnquiryRoutes({
     publicEnquiryController: leadModule.publicEnquiryController,
+    rateLimit: publicLeadRateLimit,
   }),
 );
 
@@ -231,6 +369,7 @@ app.use(
   "/api/v1/public/project-requests",
   createPublicProjectRequestRoutes({
     publicProjectRequestController: leadModule.publicProjectRequestController,
+    rateLimit: publicLeadRateLimit,
   }),
 );
 
@@ -238,6 +377,7 @@ app.use(
   ["/api/v1/public/tts", "/api/public/tts", "/api/tts"],
   createPublicTTSRoutes({
     publicTtsController: ttsModule.publicTtsController,
+    generationRateLimit: publicTtsGenerationRateLimit,
   }),
 );
 
@@ -245,8 +385,12 @@ app.use(
   "/api/v1/platform/branding",
   createPlatformBrandingRoutes({
     controller: platformBrandingModule.platformBrandingController,
-
-    middleware: [authMiddleware],
+    middleware: [
+      authMiddleware,
+      requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+        PlatformRole.PLATFORM_ADMIN,
+      ]),
+    ],
   }),
 );
 
@@ -254,11 +398,25 @@ app.use(
   "/api/v1/platform/plans",
   createPlanRoutes({
     planController: planModule.planController,
+    organizationMiddleware: contextModule.middlewares.workspaceContextMiddleware,
     middleware: [
       authMiddleware,
       requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
         PlatformRole.PLATFORM_ADMIN,
         PlatformRole.PLATFORM_MANAGER,
+      ]),
+    ],
+  }),
+);
+
+app.use(
+  "/api/v1/platform/quotations",
+  createQuotationRoutes({
+    quotationController: quotationModule.quotationController,
+    middleware: [
+      authMiddleware,
+      requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+        PlatformRole.PLATFORM_ADMIN,
       ]),
     ],
   }),
@@ -308,6 +466,16 @@ app.use(
   createOrganizationFeatureAccessRoutes({
     organizationFeatureAccessController:
       organizationFeatureAccessModule.organizationFeatureAccessController,
+    readMiddleware: [
+      authMiddleware,
+      requireOrganizationFeaturePlatformRole,
+      requireOrganizationViewPermission,
+    ],
+    updateMiddleware: [
+      authMiddleware,
+      requireOrganizationFeaturePlatformRole,
+      requireOrganizationUpdatePermission,
+    ],
   }),
 );
 
@@ -369,16 +537,18 @@ app.use(
   createTTSRoutes({
     controller: ttsModule.controller,
     jobController: ttsModule.jobController,
-    middleware: [authMiddleware],
+    middleware: [authMiddleware, requireTtsManagePermission],
   }),
 );
 
-app.use(
-  "/api/v1/context-test",
-  createContextTestRoutes({
-    middlewares: contextModule.middlewares,
-  }),
-);
+if (process.env.NODE_ENV !== "production") {
+  app.use(
+    "/api/v1/context-test",
+    createContextTestRoutes({
+      middlewares: contextModule.middlewares,
+    }),
+  );
+}
 
 app.use(
   "/api/v1/workspace/company",
@@ -456,6 +626,7 @@ app.use(
   "/api/chat",
   createChatRoutes({
     middleware: authMiddleware,
+    checkProjectAccessUseCase: projectMemberModule.checkProjectAccessUseCase,
   }),
 );
 
@@ -474,7 +645,10 @@ app.use(
 
 app.use(
   "/api/v1/project-members",
-  createProjectMemberRoutes(projectMemberModule.projectMemberController),
+  createProjectMemberRoutes(
+    projectMemberModule.projectMemberController,
+    authMiddleware,
+  ),
 );
 
 app.use(
@@ -508,6 +682,7 @@ app.use(
     rbacRepository,
     organizationFeatureAccessModule.organizationFeatureAccessRepository,
     entitlementMiddleware,
+    evolutionWebhookAuthMiddleware,
   ),
 );
 
@@ -558,7 +733,21 @@ app.use(
   "/api/v1/organizations",
   createOrganizationRoutes(
     organizationModule.organizationController,
-    authMiddleware,
+    {
+      platformManageMiddleware: [
+        authMiddleware,
+        requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+          PlatformRole.PLATFORM_ADMIN,
+          PlatformRole.PLATFORM_MANAGER,
+        ]),
+      ],
+      platformAdminMiddleware: [
+        authMiddleware,
+        requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+          PlatformRole.PLATFORM_ADMIN,
+        ]),
+      ],
+    },
   ),
 );
 
@@ -568,6 +757,20 @@ app.use(
     getOrganizationEnquiriesController:
       leadModule.getOrganizationEnquiriesController,
     updateLeadStatusController: leadModule.updateLeadStatusController,
+    readMiddleware: [
+      authMiddleware,
+      ...createOrganizationRequestScopeMiddleware(
+        contextModule.middlewares.organizationContextMiddleware,
+      ),
+      requireOrganizationViewPermission,
+    ],
+    updateMiddleware: [
+      authMiddleware,
+      ...createOrganizationRequestScopeMiddleware(
+        contextModule.middlewares.organizationContextMiddleware,
+      ),
+      requireOrganizationUpdatePermission,
+    ],
   }),
 );
 
@@ -577,6 +780,8 @@ app.use(
     organizationInvitationModule.organizationInvitationController,
     authMiddleware,
     entitlementMiddleware,
+    contextModule.middlewares.organizationContextMiddleware,
+    requireOrganizationUpdatePermission,
   ),
 );
 
@@ -586,6 +791,10 @@ app.use(
     organizationMemberModule.organizationMemberController,
     authMiddleware,
     entitlementMiddleware,
+    contextModule.middlewares.organizationContextMiddleware,
+    requireOrganizationViewPermission,
+    requireOrganizationUpdatePermission,
+    requireWhatsappViewPermission,
   ),
 );
 
@@ -593,7 +802,11 @@ app.use(
   "/api/v1/organizations",
   createAISettingsRoutes({
     aiSettingsController: aiSettingsModule.aiSettingsController,
-    middleware: authMiddleware,
+    authMiddleware,
+    organizationContextMiddleware:
+      contextModule.middlewares.organizationContextMiddleware,
+    viewPermissionMiddleware: requireOrganizationViewPermission,
+    updatePermissionMiddleware: requireOrganizationUpdatePermission,
   }),
 );
 
@@ -625,6 +838,7 @@ app.use(
   "/api/public/analytics",
   createPublicAnalyticsRoutes({
     publicAnalyticsController: analyticsModule.publicAnalyticsController,
+    rateLimit: publicAnalyticsRateLimit,
   }),
 );
 
@@ -668,6 +882,8 @@ app.use(
     aiDirectorController: aiVideoModule.aiDirectorController,
     authMiddleware,
     workspaceContextMiddleware: contextModule.middlewares.workspaceContextMiddleware,
+    viewPermissionMiddleware: requireOrganizationViewPermission,
+    updatePermissionMiddleware: requireOrganizationUpdatePermission,
   }),
 );
 

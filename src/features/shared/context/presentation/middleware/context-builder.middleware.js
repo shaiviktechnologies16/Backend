@@ -48,13 +48,6 @@ export function contextBuilderMiddleware({
       let permissions = [];
 
       if (context.membership?.id) {
-        console.log("WORKSPACE MEMBERSHIP:", {
-          id: context.membership.id,
-          role: context.membership.role,
-          organizationId: context.membership.organizationId,
-          userId: context.membership.userId,
-        });
-
         if (context.membership.role === "OWNER") {
           const role = await rbacRepository.getRoleByName("WORKSPACE_OWNER");
 

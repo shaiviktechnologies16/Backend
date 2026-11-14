@@ -146,9 +146,6 @@ export class PlanController {
         planId,
         targetPlanId,
         billingInterval,
-        paymentOrderId,
-        razorpayOrderId,
-        razorpayPaymentId,
       } = req.body;
       const effectivePlanId = planId || targetPlanId;
 
@@ -162,30 +159,33 @@ export class PlanController {
         });
       }
 
+      const targetPlan = await this.getPlanUseCase.execute(effectivePlanId);
+      const monthlyPrice = Number(targetPlan.priceMonthly ?? 0);
+      const priceForInterval =
+        billingInterval === "YEARLY"
+          ? Number(targetPlan.priceYearly ?? 0) || Math.round(monthlyPrice * 12 * 0.8)
+          : billingInterval === "QUARTERLY"
+            ? Math.round(monthlyPrice * 3 * 0.9)
+            : monthlyPrice;
+      const isFreePlan =
+        targetPlan.code?.toUpperCase() === "FREE" && priceForInterval <= 0;
+
+      if (!isFreePlan) {
+        return res.status(402).json({
+          success: false,
+          error: {
+            code: "PAYMENT_REQUIRED",
+            message:
+              "Paid plans must be activated through a captured Razorpay payment.",
+          },
+        });
+      }
+
       const data = await this.entitlementService.changeSubscription(
         organizationId,
         effectivePlanId,
         billingInterval,
       );
-
-      // Trigger Invoice Generation & WhatsApp Delivery asynchronously for paid subscription changes
-      if (this.invoiceService) {
-        this.invoiceService
-          .generateAndDeliverInvoice({
-            organizationId,
-            paymentOrderId,
-            razorpayOrderId,
-            razorpayPaymentId,
-            planId: effectivePlanId,
-            billingInterval,
-          })
-          .catch((err) => {
-            console.error(
-              "[INVOICE CHANGE SUBSCRIPTION BACKGROUND ERROR]",
-              err.message,
-            );
-          });
-      }
 
       res.json({
         success: true,

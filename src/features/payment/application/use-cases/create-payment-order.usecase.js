@@ -30,7 +30,11 @@ export class CreatePaymentOrderUseCase {
     // Mode 1: Direct amount checkout (Standard Checkout)
     if (amount !== undefined && amount !== null) {
       amountInPaise = Math.round(Number(amount));
-      if (isNaN(amountInPaise) || amountInPaise < 100) {
+      if (
+        !Number.isSafeInteger(Number(amount)) ||
+        Number(amount) !== amountInPaise ||
+        amountInPaise < 100
+      ) {
         throw new AppError(
           "Order amount must be at least 100 paise (₹1).",
           400,
@@ -159,9 +163,10 @@ export class CreatePaymentOrderUseCase {
 
     let razorpayOrderId;
 
-    // If credentials are not set (e.g. in test environment)
+    // Mock orders are limited to automated tests. Missing production credentials
+    // must never be represented as a successful checkout order.
     if (!razorpayKeyId || !razorpayKeySecret) {
-      if (process.env.NODE_ENV === "test" || !process.env.RAZORPAY_KEY_ID) {
+      if (process.env.NODE_ENV === "test") {
         razorpayOrderId = `order_mock_${Math.random().toString(36).substring(2, 12)}_${Date.now()}`;
       } else {
         throw new AppError(

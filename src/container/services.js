@@ -69,6 +69,7 @@ import { BudgetCapGuardService } from "../features/usage/application/services/bu
 import { GetTokenUsageAnalyticsUseCase } from "../features/usage/application/use-cases/get-token-usage-analytics.usecase.js";
 import { DailyConversationClosureService } from "../features/conversation/service/daily-conversation-closure.service.js";
 import { DailyClosureScheduler } from "../infrastructure/scheduler/daily-closure.scheduler.js";
+import { createQuotationModule } from "../features/quotation/di.js";
 
 const promptBuilder = new PromptBuilder();
 export const jwtService = new JwtService();
@@ -127,6 +128,8 @@ const platformBrandingModule = createPlatformBrandingModule({
 
 const embeddingProviderFactory = createEmbeddingProviderFactory({
   getPlatformConfigUseCase: platformConfigModule.getPlatformConfigUseCase,
+  getPlatformApiKeyValueUseCase:
+    platformApiKeysModule.getPlatformApiKeyValueUseCase,
 });
 
 const emailService = createEmailService({
@@ -290,6 +293,13 @@ export const invoiceService = new InvoiceService({
   pdfInvoiceGenerator,
   evolutionWhatsappProvider: whatsappModule.evolutionWhatsappProvider,
   whatsappConnectionRepository: whatsappModule.whatsappConnectionRepository,
+});
+
+const quotationModule = createQuotationModule({
+  dataSource: AppDataSource,
+  getPlatformConfigUseCase: platformConfigModule.getPlatformConfigUseCase,
+  pdfInvoiceGenerator,
+  invoiceService,
 });
 
 const planModule = createPlansModule({
@@ -560,4 +570,5 @@ export {
   whatsappModule,
   leadModule,
   aiVideoModule,
+  quotationModule,
 };

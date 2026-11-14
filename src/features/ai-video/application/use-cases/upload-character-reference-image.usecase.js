@@ -4,6 +4,7 @@ import { UploadPurpose } from "../../../upload/domain/constants/upload-purpose.j
 import {
   detectDangerousDoubleExtension,
   sanitizeUploadedFilename,
+  validateUploadedFileContent,
 } from "../../../../common/middleware/file-upload-guard.middleware.js";
 
 const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -55,21 +56,25 @@ export class UploadCharacterReferenceImageUseCase {
     const extension = originalName.toLowerCase().split(".").pop();
 
     if (
+      originalName.split(".").length >= 3 &&
+      detectDangerousDoubleExtension(originalName)
+    ) {
+      throw new AppError(
+        "Dangerous file extension detected.",
+        400,
+        "DANGEROUS_FILE_EXTENSION_DETECTED",
+      );
+    }
+
+    if (
       !ALLOWED_MIME_TYPES.includes(mimeType) ||
-      !ALLOWED_EXTENSIONS.includes(extension)
+      !ALLOWED_EXTENSIONS.includes(extension) ||
+      !validateUploadedFileContent(file.buffer, mimeType)
     ) {
       throw new AppError(
         "Unsupported image type. Only JPEG, PNG, and WebP images are allowed.",
         400,
         "UNSUPPORTED_IMAGE_TYPE",
-      );
-    }
-
-    if (detectDangerousDoubleExtension(originalName)) {
-      throw new AppError(
-        "Dangerous file extension detected.",
-        400,
-        "DANGEROUS_FILE_EXTENSION_DETECTED",
       );
     }
 

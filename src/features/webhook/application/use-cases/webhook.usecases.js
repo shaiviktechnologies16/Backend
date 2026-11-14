@@ -1,5 +1,6 @@
 import { randomBytes } from "crypto";
 import { AppError } from "../../../../common/errors/AppError.js";
+import { resolveSafeHttpTarget } from "../../../../common/utils/safe-http-request.util.js";
 import { Webhook } from "../../domain/entities/webhook.entity.js";
 
 export class CreateWebhookUseCase {
@@ -20,9 +21,11 @@ export class CreateWebhookUseCase {
       );
     }
 
-    if (!url || !url.startsWith("http")) {
+    try {
+      await resolveSafeHttpTarget(url);
+    } catch {
       throw new AppError(
-        "Valid HTTP/HTTPS webhook URL is required.",
+        "Webhook URL must resolve to a public HTTP or HTTPS host.",
         400,
         "INVALID_WEBHOOK_URL",
       );

@@ -28,8 +28,10 @@ export class OrganizationFeatureAccessController {
       const { organizationId } = req.params;
 
       const result = await this.updateOrganizationFeatureAccessUseCase.execute({
-        organizationId,
         ...req.body,
+        // Authorization is checked against the route organization. Do not let
+        // request JSON retarget the update to another organization.
+        organizationId,
       });
 
       return res.status(200).json(result);

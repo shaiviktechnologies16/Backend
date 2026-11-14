@@ -54,9 +54,6 @@ export class AgentController {
   });
 
   getAgentById = asyncHandler(async (req, res) => {
-    console.log("REQUEST AGENT ID:", req.params.id);
-    console.log("REQUEST USER:", req.context.user.id);
-
     const agent = await this.getAgentUseCase.execute({
       userId: req.context.user.id,
       agentId: req.params.id,

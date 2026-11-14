@@ -3,11 +3,6 @@ import envConfig from "../../../../../config/env.config.js";
 
 export class EvolutionApiClient {
   constructor() {
-    console.log("[EVOLUTION CONFIG]", {
-      baseUrl: envConfig.evolution.baseUrl,
-      hasApiKey: Boolean(envConfig.evolution.apiKey),
-      apiKeyLength: envConfig.evolution.apiKey?.length,
-    });
     this.client = axios.create({
       baseURL: envConfig.evolution.baseUrl,
       headers: {
@@ -35,6 +30,12 @@ export class EvolutionApiClient {
                 "MESSAGES_UPSERT",
                 "MESSAGES_UPDATE",
               ],
+              headers: envConfig.evolution.webhookSecret
+                ? {
+                    "x-shaivik-webhook-secret":
+                      envConfig.evolution.webhookSecret,
+                  }
+                : undefined,
             }
           : undefined,
       });
@@ -43,7 +44,6 @@ export class EvolutionApiClient {
     } catch (error) {
       console.error("[EVOLUTION CREATE INSTANCE ERROR]", {
         status: error.response?.status,
-        data: error.response?.data,
         url: error.config?.url,
         method: error.config?.method,
         baseURL: error.config?.baseURL,
@@ -177,6 +177,12 @@ export class EvolutionApiClient {
             "MESSAGES_UPSERT",
             "MESSAGES_UPDATE",
           ],
+          headers: envConfig.evolution.webhookSecret
+            ? {
+                "x-shaivik-webhook-secret":
+                  envConfig.evolution.webhookSecret,
+              }
+            : undefined,
         },
       },
     );

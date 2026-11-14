@@ -8,6 +8,8 @@ export const createAiVideoRoutes = ({
   aiDirectorController,
   authMiddleware,
   workspaceContextMiddleware = null,
+  viewPermissionMiddleware,
+  updatePermissionMiddleware,
 }) => {
   const router = express.Router();
 
@@ -23,45 +25,46 @@ export const createAiVideoRoutes = ({
   router.use(middlewareList);
 
   // --- Project Routes ---
-  router.post("/projects", videoProjectController.create);
-  router.get("/projects", videoProjectController.list);
-  router.get("/projects/:projectId", videoProjectController.get);
-  router.delete("/projects/:projectId", videoProjectController.delete);
+  router.post("/projects", updatePermissionMiddleware, videoProjectController.create);
+  router.get("/projects", viewPermissionMiddleware, videoProjectController.list);
+  router.get("/projects/:projectId", viewPermissionMiddleware, videoProjectController.get);
+  router.delete("/projects/:projectId", updatePermissionMiddleware, videoProjectController.delete);
 
   // --- Character Routes ---
   router.post(
     "/characters/reference-image",
+    updatePermissionMiddleware,
     uploadCharacterReferenceMiddleware,
     videoCharacterController.uploadReferenceImage,
   );
-  router.post("/characters", videoCharacterController.create);
-  router.get("/characters", videoCharacterController.list);
-  router.get("/characters/:characterId", videoCharacterController.get);
+  router.post("/characters", updatePermissionMiddleware, videoCharacterController.create);
+  router.get("/characters", viewPermissionMiddleware, videoCharacterController.list);
+  router.get("/characters/:characterId", viewPermissionMiddleware, videoCharacterController.get);
 
   // --- Scene Routes ---
-  router.post("/projects/:projectId/scenes", videoSceneController.create);
-  router.patch("/scenes/:sceneId", videoSceneController.update);
-  router.delete("/scenes/:sceneId", videoSceneController.delete);
-  router.patch("/scenes/:sceneId/status", videoSceneController.updateStatus);
+  router.post("/projects/:projectId/scenes", updatePermissionMiddleware, videoSceneController.create);
+  router.patch("/scenes/:sceneId", updatePermissionMiddleware, videoSceneController.update);
+  router.delete("/scenes/:sceneId", updatePermissionMiddleware, videoSceneController.delete);
+  router.patch("/scenes/:sceneId/status", updatePermissionMiddleware, videoSceneController.updateStatus);
 
   // --- Scene Video Generation Routes (Primary Animated Video Pipeline) ---
-  router.post("/projects/:projectId/scenes/videos", videoSceneController.generateAllVideos);
-  router.post("/projects/:projectId/scenes/:sceneNumber/video", videoSceneController.generateVideo);
-  router.post("/scenes/:sceneId/video", videoSceneController.generateVideo);
+  router.post("/projects/:projectId/scenes/videos", updatePermissionMiddleware, videoSceneController.generateAllVideos);
+  router.post("/projects/:projectId/scenes/:sceneNumber/video", updatePermissionMiddleware, videoSceneController.generateVideo);
+  router.post("/scenes/:sceneId/video", updatePermissionMiddleware, videoSceneController.generateVideo);
 
   // --- Scene Image Generation Routes (Optional Preview) ---
-  router.post("/projects/:projectId/scenes/images", videoSceneController.generateAllImages);
-  router.post("/projects/:projectId/scenes/:sceneNumber/image", videoSceneController.generateImage);
-  router.post("/scenes/:sceneId/image", videoSceneController.generateImage);
+  router.post("/projects/:projectId/scenes/images", updatePermissionMiddleware, videoSceneController.generateAllImages);
+  router.post("/projects/:projectId/scenes/:sceneNumber/image", updatePermissionMiddleware, videoSceneController.generateImage);
+  router.post("/scenes/:sceneId/image", updatePermissionMiddleware, videoSceneController.generateImage);
 
   // --- Generation Stages (Orchestration) ---
-  router.post("/projects/:projectId/scenes/:sceneId/stages/:stage", videoSceneController.executeStage);
-  router.post("/projects/:projectId/scenes/:sceneId/stages/:stage/retry", videoSceneController.retryStage);
+  router.post("/projects/:projectId/scenes/:sceneId/stages/:stage", updatePermissionMiddleware, videoSceneController.executeStage);
+  router.post("/projects/:projectId/scenes/:sceneId/stages/:stage/retry", updatePermissionMiddleware, videoSceneController.retryStage);
 
   // --- AI Director Routes ---
-  router.post("/projects/:projectId/script", aiDirectorController.generateScript);
-  router.post("/projects/:projectId/storyboard", aiDirectorController.generateStoryboard);
-  router.get("/projects/:projectId/progress", aiDirectorController.getProgress);
+  router.post("/projects/:projectId/script", updatePermissionMiddleware, aiDirectorController.generateScript);
+  router.post("/projects/:projectId/storyboard", updatePermissionMiddleware, aiDirectorController.generateStoryboard);
+  router.get("/projects/:projectId/progress", viewPermissionMiddleware, aiDirectorController.getProgress);
 
   return router;
 };

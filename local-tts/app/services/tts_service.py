@@ -42,13 +42,17 @@ class TTSService:
 
         self.reference_text = REFERENCE_TEXT_TELUGU
 
-        self.engine = IndicF5Engine(
-            model=self.model.model,
-            reference_audio=str(REFERENCE_AUDIO),
-            reference_text=self.reference_text,
-            sample_rate=TTSConfig.SAMPLE_RATE,
-            group_size=1,
-        )
+        self.engine = None
+        if self.model.ready:
+            self.engine = IndicF5Engine(
+                model=self.model.model,
+                reference_audio=str(REFERENCE_AUDIO),
+                reference_text=self.reference_text,
+                sample_rate=TTSConfig.SAMPLE_RATE,
+                group_size=1,
+            )
+        else:
+            logger.error("TTS service started without a loaded inference model.")
 
     def _convert_to_24k_mono_wav(self, input_path: str) -> str:
         """Converts input audio file (WAV, MP3, M4A, FLAC, OGG) to 24kHz mono WAV."""

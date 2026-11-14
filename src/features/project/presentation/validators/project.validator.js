@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { ProjectStatus } from "../../domain/constants/project-status.js";
 
 export const createProjectSchema = Joi.object({
   name: Joi.string().trim().min(3).max(255).required().messages({
@@ -17,3 +18,11 @@ export const createProjectSchema = Joi.object({
       "string.max": "Description must not exceed 2000 characters.",
     }),
 });
+
+export const updateProjectSchema = Joi.object({
+  name: Joi.string().trim().min(3).max(255).optional(),
+  description: Joi.string().trim().max(2000).allow("", null).optional(),
+  status: Joi.string()
+    .valid(...Object.values(ProjectStatus))
+    .optional(),
+}).min(1);

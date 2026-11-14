@@ -1,3 +1,36 @@
+import { AppError } from "../../../../common/errors/AppError.js";
+
+const PLATFORM_ROLES = new Set(["PLATFORM_ADMIN", "PLATFORM_MANAGER"]);
+
+function resolveOrganizationId(req) {
+  const contextOrganizationId =
+    req.context?.organization?.id || req.context?.organizationId || null;
+  const requestedOrganizationId = req.body?.organizationId || null;
+  const platformRole = req.context?.user?.platformRole || req.user?.platformRole;
+  const isPlatformOperator = PLATFORM_ROLES.has(platformRole);
+
+  if (
+    contextOrganizationId &&
+    requestedOrganizationId &&
+    contextOrganizationId !== requestedOrganizationId
+  ) {
+    throw new AppError(
+      "Payment order organization does not match the selected workspace.",
+      403,
+      "PAYMENT_ORGANIZATION_FORBIDDEN",
+    );
+  }
+
+  if (contextOrganizationId) return contextOrganizationId;
+  if (isPlatformOperator) return requestedOrganizationId;
+
+  throw new AppError(
+    "Select a workspace before managing its payment.",
+    403,
+    "PAYMENT_WORKSPACE_REQUIRED",
+  );
+}
+
 export class PaymentController {
   constructor({
     createPaymentOrderUseCase,
@@ -11,11 +44,7 @@ export class PaymentController {
 
   createOrder = async (req, res, next) => {
     try {
-      const organizationId =
-        req.body?.organizationId ||
-        req.params?.organizationId ||
-        req.context?.organizationId ||
-        req.user?.organizationId;
+      const organizationId = resolveOrganizationId(req);
 
       const { planId, billingInterval, amount, currency, receipt, notes } =
         req.body || {};
@@ -45,11 +74,7 @@ export class PaymentController {
 
   verifyPayment = async (req, res, next) => {
     try {
-      const organizationId =
-        req.body?.organizationId ||
-        req.params?.organizationId ||
-        req.context?.organizationId ||
-        req.user?.organizationId;
+      const organizationId = resolveOrganizationId(req);
 
       const {
         razorpayOrderId,
@@ -86,14 +111,29 @@ export class PaymentController {
 
   webhook = async (req, res, next) => {
     try {
-      const signature = req.headers["x-razorpay-signature"];
-      const rawBody =
-        typeof req.body === "string" ? req.body : JSON.stringify(req.body);
+      if (!Buffer.isBuffer(req.body)) {
+        throw new AppError(
+          "Razorpay webhook body is missing or invalid.",
+          400,
+          "INVALID_WEBHOOK_BODY",
+        );
+      }
+
+      let payload;
+      try {
+        payload = JSON.parse(req.body.toString("utf8"));
+      } catch {
+        throw new AppError(
+          "Razorpay webhook body is not valid JSON.",
+          400,
+          "INVALID_WEBHOOK_BODY",
+        );
+      }
 
       const result = await this.handleRazorpayWebhookUseCase.execute({
-        rawBody,
-        signature,
-        payload: req.body,
+        rawBody: req.body,
+        signature: req.headers["x-razorpay-signature"],
+        payload,
       });
 
       res.json({

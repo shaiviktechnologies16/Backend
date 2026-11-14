@@ -65,6 +65,11 @@ import { VideoCharacterOrmEntity } from "../features/ai-video/infrastructure/dat
 import { VideoAssetOrmEntity } from "../features/ai-video/infrastructure/database/video-asset.orm-entity.js";
 import { ProjectAnalyticsConfigOrmEntity } from "../features/analytics/infrastructure/database/project-analytics-config.orm-entity.js";
 import { ProjectVisitorEventOrmEntity } from "../features/analytics/infrastructure/database/project-visitor-event.orm-entity.js";
+import { QuotationClientOrmEntity } from "../features/quotation/infrastructure/database/quotation-client.orm-entity.js";
+import { QuotationOrmEntity } from "../features/quotation/infrastructure/database/quotation.orm-entity.js";
+import { QuotationItemOrmEntity } from "../features/quotation/infrastructure/database/quotation-item.orm-entity.js";
+import { QuotationPaymentMilestoneOrmEntity } from "../features/quotation/infrastructure/database/quotation-payment-milestone.orm-entity.js";
+import { QuotationStatusHistoryOrmEntity } from "../features/quotation/infrastructure/database/quotation-status-history.orm-entity.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -90,7 +95,7 @@ export const AppDataSource = new DataSource({
   database: envConfig.database.database,
   ssl: databaseSsl,
   synchronize: false,
-  logging: true,
+  logging: process.env.DB_LOGGING === "true",
   extra: {
     max: Number(process.env.DB_POOL_MAX || 3),
     connectionTimeoutMillis: Number(
@@ -150,6 +155,11 @@ export const AppDataSource = new DataSource({
     VideoAssetOrmEntity,
     ProjectAnalyticsConfigOrmEntity,
     ProjectVisitorEventOrmEntity,
+    QuotationClientOrmEntity,
+    QuotationOrmEntity,
+    QuotationItemOrmEntity,
+    QuotationPaymentMilestoneOrmEntity,
+    QuotationStatusHistoryOrmEntity,
   ],
 
   migrations: [path.join(__dirname, "migrations/*.js")],

@@ -1,3 +1,5 @@
+import { AppError } from "../../../../common/errors/AppError.js";
+
 export class RemoveMemberUseCase {
   constructor(organizationMemberRepository) {
     this.organizationMemberRepository = organizationMemberRepository;

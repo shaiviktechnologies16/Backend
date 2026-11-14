@@ -33,6 +33,7 @@ export const createUploadModule = ({ dataSource }) => {
     uploadFileUseCase,
     uploadLinkUseCase,
     getUploadsByPurposeUseCase,
+    storageProvider,
   });
 
   return {

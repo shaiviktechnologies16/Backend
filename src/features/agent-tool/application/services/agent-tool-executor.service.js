@@ -1,131 +1,14 @@
 import { AppError } from "../../../../common/errors/AppError.js";
-import dns from "node:dns/promises";
-import net from "node:net";
+import {
+  resolveSafeHttpTarget,
+  safeHttpRequest,
+} from "../../../../common/utils/safe-http-request.util.js";
 import { websiteFetcherService as defaultWebsiteFetcherService } from "../../../browser/service/website-fetcher.service.js";
 
 const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
 
 const REQUEST_TIMEOUT_MS = 10000;
 const MAX_RESPONSE_SIZE = 1024 * 1024;
-
-function isPrivateIPv4(address) {
-  const parts = address.split(".").map(Number);
-
-  if (parts.length !== 4 || parts.some(Number.isNaN)) {
-    return false;
-  }
-
-  const [a, b] = parts;
-
-  return (
-    a === 10 ||
-    a === 127 ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 169 && b === 254) ||
-    a === 0
-  );
-}
-
-function isPrivateIPv6(address) {
-  const normalized = address.toLowerCase();
-
-  return (
-    normalized === "::1" ||
-    normalized === "::" ||
-    normalized.startsWith("fc") ||
-    normalized.startsWith("fd") ||
-    normalized.startsWith("fe80:")
-  );
-}
-
-function isPrivateAddress(address) {
-  const version = net.isIP(address);
-
-  if (version === 4) {
-    return isPrivateIPv4(address);
-  }
-
-  if (version === 6) {
-    return isPrivateIPv6(address);
-  }
-
-  return false;
-}
-
-async function validateUrl(targetUrl) {
-  let parsedUrl;
-
-  try {
-    parsedUrl = new URL(targetUrl);
-  } catch {
-    throw new AppError(
-      "Agent tool URL is invalid.",
-      400,
-      "AGENT_TOOL_URL_INVALID",
-    );
-  }
-
-  if (!["http:", "https:"].includes(parsedUrl.protocol)) {
-    throw new AppError(
-      "Agent tool URL must use HTTP or HTTPS.",
-      400,
-      "AGENT_TOOL_URL_PROTOCOL_INVALID",
-    );
-  }
-
-  const hostname = parsedUrl.hostname.toLowerCase();
-
-  if (
-    hostname === "localhost" ||
-    hostname.endsWith(".localhost") ||
-    hostname === "metadata.google.internal" ||
-    hostname === "metadata.google" ||
-    hostname === "169.254.169.254"
-  ) {
-    throw new AppError(
-      "Agent tool URL targets a restricted host.",
-      403,
-      "AGENT_TOOL_URL_BLOCKED",
-    );
-  }
-
-  if (net.isIP(hostname) && isPrivateAddress(hostname)) {
-    throw new AppError(
-      "Agent tool URL targets a private or restricted IP address.",
-      403,
-      "AGENT_TOOL_URL_BLOCKED",
-    );
-  }
-
-  if (!net.isIP(hostname)) {
-    let addresses;
-
-    try {
-      addresses = await dns.lookup(hostname, {
-        all: true,
-      });
-    } catch {
-      throw new AppError(
-        "Unable to resolve agent tool host.",
-        502,
-        "AGENT_TOOL_HOST_RESOLUTION_FAILED",
-      );
-    }
-
-    for (const { address } of addresses) {
-      if (isPrivateAddress(address)) {
-        throw new AppError(
-          "Agent tool URL resolves to a private or restricted IP address.",
-          403,
-          "AGENT_TOOL_URL_BLOCKED",
-        );
-      }
-    }
-  }
-
-  return parsedUrl;
-}
 
 async function readResponseBody(response) {
   if (!response.body) {
@@ -189,23 +72,18 @@ export class AgentToolExecutorService {
     encryptionService,
     captureLeadUseCase,
     websiteFetcherService = null,
+    httpRequest = safeHttpRequest,
+    resolveHttpTarget = resolveSafeHttpTarget,
   } = {}) {
     this.workspaceApiKeyRepository = workspaceApiKeyRepository;
     this.encryptionService = encryptionService;
     this.captureLeadUseCase = captureLeadUseCase;
     this.websiteFetcherService = websiteFetcherService;
+    this.httpRequest = httpRequest;
+    this.resolveHttpTarget = resolveHttpTarget;
   }
 
   async execute(tool, arguments_ = {}, context = {}) {
-    console.log("[TOOL EXECUTOR INPUT]", {
-      toolName: tool?.name,
-      toolType: tool?.type,
-      configuration: tool?.configuration,
-      arguments_,
-      argumentsType: typeof arguments_,
-      context,
-    });
-
     if (tool.name === "fetch_website" || tool.type === "SYSTEM") {
       let parsedArgs = arguments_;
       if (typeof parsedArgs === "string") {
@@ -246,11 +124,6 @@ export class AgentToolExecutorService {
     };
 
     if (configuration.action === "CAPTURE_LEAD") {
-      console.log("CAPTURE_LEAD TOOL EXECUTION", {
-        context,
-        parameters,
-      });
-
       const lead = await this.captureLeadUseCase.execute({
         agentId: context.agentId,
         conversationId: context.conversationId ?? null,
@@ -263,8 +136,6 @@ export class AgentToolExecutorService {
         status: parameters.status ?? "NEW",
         metadata: parameters.metadata ?? {},
       });
-
-      console.log("CAPTURE_LEAD RESULT", lead);
 
       return lead;
     }
@@ -289,7 +160,16 @@ export class AgentToolExecutorService {
       );
     }
 
-    await validateUrl(url);
+    let resolvedTarget;
+    try {
+      resolvedTarget = await this.resolveHttpTarget(url);
+    } catch (error) {
+      throw new AppError(
+        error.message || "Agent tool URL is invalid or restricted.",
+        403,
+        "AGENT_TOOL_URL_BLOCKED",
+      );
+    }
 
     let headers = configuration.headers ?? {};
 
@@ -323,7 +203,7 @@ export class AgentToolExecutorService {
       headers = resolveCredentialHeaders(headers, decryptedCredential);
     }
 
-    let requestUrl = url;
+    const requestUrl = new URL(url);
 
     const requestOptions = {
       method,
@@ -346,7 +226,9 @@ export class AgentToolExecutorService {
       const query = searchParams.toString();
 
       if (query) {
-        requestUrl += `${requestUrl.includes("?") ? "&" : "?"}${query}`;
+        for (const [key, value] of new URLSearchParams(query)) {
+          requestUrl.searchParams.append(key, value);
+        }
       }
     } else {
       requestOptions.body = JSON.stringify(parameters);
@@ -355,13 +237,28 @@ export class AgentToolExecutorService {
     let response;
 
     try {
-      response = await fetch(requestUrl, requestOptions);
+      response = await this.httpRequest(requestUrl.href, requestOptions, {
+        resolvedTarget,
+        maxResponseBytes: MAX_RESPONSE_SIZE,
+      });
     } catch (error) {
-      if (error?.name === "TimeoutError") {
+      if (
+        error?.name === "TimeoutError" ||
+        error?.name === "AbortError" ||
+        error?.code === "ETIMEDOUT"
+      ) {
         throw new AppError(
           "Agent tool request timed out.",
           504,
           "AGENT_TOOL_REQUEST_TIMEOUT",
+        );
+      }
+
+      if (error?.message?.includes("response exceeded the allowed size")) {
+        throw new AppError(
+          "Agent tool response is too large.",
+          502,
+          "AGENT_TOOL_RESPONSE_TOO_LARGE",
         );
       }
 

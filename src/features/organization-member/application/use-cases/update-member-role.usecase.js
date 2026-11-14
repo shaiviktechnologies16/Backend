@@ -6,9 +6,10 @@ export class UpdateMemberRoleUseCase {
     this.organizationMemberRepository = organizationMemberRepository;
   }
 
-  async execute({ ownerId, userId, role }) {
-    const organization =
-      await this.organizationRepository.findByOwnerId(ownerId);
+  async execute({ organizationId, userId, role }) {
+    const organization = await this.organizationRepository.findById(
+      organizationId,
+    );
 
     if (!organization) {
       throw new AppError(
@@ -18,8 +19,12 @@ export class UpdateMemberRoleUseCase {
       );
     }
 
-    if (organization.ownerId === userId) {
-      throw new AppError("Organization owner's role cannot be updated.", 400);
+    if (role === "OWNER") {
+      throw new AppError(
+        "The owner role cannot be assigned through member role updates.",
+        400,
+        "OWNER_ROLE_ASSIGNMENT_NOT_ALLOWED",
+      );
     }
 
     const member =
@@ -30,6 +35,10 @@ export class UpdateMemberRoleUseCase {
 
     if (!member) {
       throw new AppError("Organization member not found.", 404);
+    }
+
+    if (organization.ownerId === userId || member.role === "OWNER") {
+      throw new AppError("Organization owner's role cannot be updated.", 400);
     }
 
     if (member.role === role) {

@@ -108,7 +108,6 @@ export class WhatsappConnectionController {
   });
 
   evolutionWebhook = asyncHandler(async (req, res) => {
-    console.log("[EVOLUTION WEBHOOK]", JSON.stringify(req.body, null, 2));
     const result = await this.handleEvolutionWebhookUseCase.execute(req.body);
 
     res.status(200).json({
