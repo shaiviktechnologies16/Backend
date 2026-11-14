@@ -1,6 +1,7 @@
 import { KnowledgeChunkRepository } from "../../domain/repositories/knowledge-chunk.repository.js";
 import { KnowledgeChunk } from "../../domain/entities/knowledge-chunk.entity.js";
 import { KnowledgeChunkOrmEntity } from "../database/knowledge-chunk.orm-entity.js";
+import { expandKnowledgeSearchQuery } from "../../application/services/knowledge-query-expansion.util.js";
 
 export class KnowledgeChunkRepositoryImpl extends KnowledgeChunkRepository {
   constructor(dataSource) {
@@ -162,32 +163,62 @@ export class KnowledgeChunkRepositoryImpl extends KnowledgeChunkRepository {
   async searchFullText({ projectId, query, limit = 5, manager = null }) {
     if (!query?.trim()) return [];
     const repository = this.getRepository(manager);
+    const expandedQuery = expandKnowledgeSearchQuery(query);
 
     const rows = await repository.query(
       `
         SELECT
-          kc.id,
-          kc.knowledge_source_id AS "knowledgeSourceId",
-          ks.name AS "knowledgeSourceName",
-          kc.project_id AS "projectId",
-          kc.content,
-          kc.chunk_index AS "chunkIndex",
-          kc.metadata,
-          kc.created_at AS "createdAt",
-          kc.updated_at AS "updatedAt",
-          ts_rank_cd(to_tsvector('english', kc.content), websearch_to_tsquery('english', $1)) AS text_rank
-        FROM knowledge_chunks kc
-        INNER JOIN knowledge_sources ks
-          ON ks.id = kc.knowledge_source_id
-        WHERE kc.project_id = $2
-          AND ks.project_id = $2
-          AND ks.status = 'READY'
-          AND ks.deleted_at IS NULL
-          AND to_tsvector('english', kc.content) @@ websearch_to_tsquery('english', $1)
-        ORDER BY text_rank DESC
-        LIMIT $3
+          result.id,
+          result."knowledgeSourceId",
+          result."knowledgeSourceName",
+          result."projectId",
+          result.content,
+          result."chunkIndex",
+          result.metadata,
+          result."createdAt",
+          result."updatedAt",
+          result.text_rank
+        FROM (
+          SELECT
+            kc.id,
+            kc.knowledge_source_id AS "knowledgeSourceId",
+            ks.name AS "knowledgeSourceName",
+            kc.project_id AS "projectId",
+            kc.content,
+            kc.chunk_index AS "chunkIndex",
+            kc.metadata,
+            kc.created_at AS "createdAt",
+            kc.updated_at AS "updatedAt",
+            to_tsvector('english', kc.content) @@ search_query.exact_query AS exact_match,
+            ts_rank_cd(to_tsvector('english', kc.content), search_query.exact_query)
+              + (ts_rank_cd(to_tsvector('english', kc.content), search_query.expanded_query) * 0.25) AS text_rank
+          FROM knowledge_chunks kc
+          INNER JOIN knowledge_sources ks
+            ON ks.id = kc.knowledge_source_id
+          CROSS JOIN LATERAL (
+            SELECT
+              websearch_to_tsquery('english', $1) AS exact_query,
+              CASE
+                WHEN $2::text IS NULL THEN ''::tsquery
+                ELSE to_tsquery('english', $2)
+              END AS expanded_query
+          ) AS search_query
+          WHERE kc.project_id = $3
+            AND ks.project_id = $3
+            AND ks.status = 'READY'
+            AND ks.deleted_at IS NULL
+            AND (
+              to_tsvector('english', kc.content) @@ search_query.exact_query
+              OR (
+                numnode(search_query.expanded_query) > 0
+                AND to_tsvector('english', kc.content) @@ search_query.expanded_query
+              )
+            )
+        ) AS result
+        ORDER BY result.exact_match DESC, result.text_rank DESC
+        LIMIT $4
       `,
-      [query.trim(), projectId, limit],
+      [query.trim(), expandedQuery, projectId, limit],
     );
 
     return rows;

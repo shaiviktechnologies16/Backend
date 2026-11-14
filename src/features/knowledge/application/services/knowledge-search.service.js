@@ -192,6 +192,7 @@ export class KnowledgeSearchService {
       }
     } catch (error) {
       console.error("[RAG RETRIEVAL FAILED]", {
+        projectId,
         vectorStatus,
         strategies: retrievalStatuses,
         errorCode: getSafeErrorCode(error),
@@ -209,6 +210,7 @@ export class KnowledgeSearchService {
     );
     if (failedStrategies.length && results.length === 0) {
       console.warn("[RAG RETRIEVAL FAILED]", {
+        projectId,
         vectorStatus,
         strategies: retrievalStatuses,
         resultCount: 0,
@@ -223,8 +225,10 @@ export class KnowledgeSearchService {
       ? console.warn
       : console.log;
     retrievalEvent("[RAG RETRIEVAL]", {
+      projectId,
       durationMs: Date.now() - searchStartedAt,
       resultCount: results.length,
+      chunkIds: results.map((result) => result.id).filter(Boolean),
       limit: limit ?? topK,
       similarityThreshold,
       vectorStatus,

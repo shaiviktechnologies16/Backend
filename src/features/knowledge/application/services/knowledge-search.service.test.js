@@ -116,6 +116,54 @@ test("rejects incompatible query dimensions and uses the full-text path", async 
   assert.equal(getSearchOptions().embeddingModelId, null);
 });
 
+test("short mobile queries still invoke project-scoped full-text search when vector dimensions mismatch", async () => {
+  let searchOptions;
+  const service = new KnowledgeSearchService({
+    knowledgeChunkRepository: {
+      async searchHybrid(options) {
+        searchOptions = options;
+        options.onRetrievalStatus({
+          strategy: "vector",
+          status: "unavailable",
+        });
+        options.onRetrievalStatus({
+          strategy: "full_text",
+          status: "matched",
+          count: 1,
+        });
+        return [{ id: "contact-chunk", content: "Mobile: 798174294" }];
+      },
+    },
+    aiModelRepository: {
+      findAll: async () => [
+        {
+          id: "embedding-model-id",
+          capability: "EMBEDDING",
+          status: "ACTIVE",
+          provider: "openai",
+          model: "incompatible-2048-model",
+        },
+      ],
+    },
+    getPlatformConfigUseCase: {
+      getValue: async (key) => (key === "AI_RAG_TOP_K" ? "5" : "0.3"),
+    },
+    embeddingProviderFactory: {
+      getProvider: () => ({ embed: async () => [Array(2048).fill(0.1)] }),
+    },
+  });
+
+  const results = await service.search({
+    projectId: "project-a",
+    query: "provide mobile number",
+  });
+
+  assert.equal(results[0].id, "contact-chunk");
+  assert.equal(searchOptions.projectId, "project-a");
+  assert.equal(searchOptions.query, "provide mobile number");
+  assert.equal(searchOptions.embedding, null);
+});
+
 test("provider errors are safely logged and fall back to full-text retrieval", async () => {
   const { service, getSearchOptions } = createSearchService({
     providerError: Object.assign(new Error("secret upstream detail"), {
