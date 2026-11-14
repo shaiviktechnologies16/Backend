@@ -1,9 +1,9 @@
 import { Router } from "express";
 
-export const createPublicEnquiryRoutes = ({ publicEnquiryController }) => {
+export const createPublicEnquiryRoutes = ({ publicEnquiryController, rateLimit }) => {
   const router = Router();
 
-  router.post("/", publicEnquiryController.create);
+  router.post("/", rateLimit, publicEnquiryController.create);
 
   return router;
 };

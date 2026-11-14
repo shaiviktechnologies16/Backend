@@ -25,7 +25,5 @@ export const updateKnowledgeSourceSchema = Joi.object({
 
   content: Joi.string().allow("", null).optional(),
 
-  status: Joi.string().trim().min(1).max(50).optional(),
-
   metadata: Joi.object().optional(),
 }).min(1);

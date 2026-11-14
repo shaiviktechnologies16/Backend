@@ -64,6 +64,11 @@ export class ConnectWhatsappConnectionUseCase {
         instanceName,
         webhookUrl: envConfig.evolution.webhookUrl,
       });
+    } else if (envConfig.evolution.webhookUrl) {
+      await this.evolutionWhatsappProvider.setWebhook(
+        instanceName,
+        envConfig.evolution.webhookUrl,
+      );
     }
 
     evolution = await this.evolutionWhatsappProvider.getQrCode(instanceName);

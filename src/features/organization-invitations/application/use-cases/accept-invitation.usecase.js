@@ -51,11 +51,7 @@ export class AcceptInvitationUseCase {
         manager,
       );
 
-      console.log("ACCEPT INVITATION - USER:", user);
-
       if (!user) {
-        console.log("ACCEPT INVITATION - NEW USER FLOW");
-
         if (!name || !password) {
           throw new AppError(
             "Name and password are required.",
@@ -95,8 +91,6 @@ export class AcceptInvitationUseCase {
 
         await this.organizationMemberRepository.create(member, manager);
       }
-      console.log("ACCEPT INVITATION - EXISTING USER:", user.id);
-
       if (invitation.role === OrganizationRole.OWNER) {
         await this.organizationRepository.updateOwner(
           invitation.organizationId,

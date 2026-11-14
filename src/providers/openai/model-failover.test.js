@@ -475,7 +475,9 @@ test("Scenario 12: Streaming fails after output has started; halts cleanly witho
   await assert.rejects(
     async () => {
       // Consume the generator
-      for await (const _ of provider.stream([{ role: "user", content: "Mid-stream drop" }])) {}
+        for await (const _ of provider.stream([{ role: "user", content: "Mid-stream drop" }])) {
+          void _;
+        }
     },
     (err) => {
       assert.ok(err instanceof ProviderError);

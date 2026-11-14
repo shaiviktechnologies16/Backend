@@ -1,61 +1,56 @@
 import express from "express";
 
-export function createPublicAnalyticsRoutes({ publicAnalyticsController }) {
+export function createPublicAnalyticsRoutes({
+  publicAnalyticsController,
+  rateLimit,
+}) {
   const router = express.Router();
-
-  // Basic in-memory rate limiter per IP to prevent flood
-  const rateLimitMap = new Map();
-  const RATE_LIMIT_WINDOW_MS = 60_000;
-  const MAX_REQUESTS_PER_WINDOW = 120;
-
-  const publicRateLimiter = (req, res, next) => {
-    const ip =
-      req.headers["cf-connecting-ip"] ||
-      req.headers["x-forwarded-for"]?.split(",")[0] ||
-      req.socket?.remoteAddress ||
-      "unknown-ip";
+  const localWindows = new Map();
+  const publicRateLimiter = rateLimit || ((req, res, next) => {
+    if (process.env.NODE_ENV === "production") {
+      return res.status(503).json({
+        success: false,
+        error: "Public analytics is temporarily unavailable.",
+        code: "PUBLIC_RATE_LIMIT_UNAVAILABLE",
+      });
+    }
 
     const now = Date.now();
-    const entry = rateLimitMap.get(ip) || { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS };
-
-    if (now > entry.resetAt) {
+    const ip = req.ip || req.socket?.remoteAddress || "unknown-ip";
+    const entry = localWindows.get(ip) || { count: 0, resetAt: now + 60_000 };
+    if (now >= entry.resetAt) {
       entry.count = 0;
-      entry.resetAt = now + RATE_LIMIT_WINDOW_MS;
+      entry.resetAt = now + 60_000;
     }
-
     entry.count += 1;
-    rateLimitMap.set(ip, entry);
-
-    // Housekeeping to prevent memory leak
-    if (rateLimitMap.size > 10000) {
-      for (const [key, val] of rateLimitMap.entries()) {
-        if (now > val.resetAt) rateLimitMap.delete(key);
-      }
-    }
-
-    if (entry.count > MAX_REQUESTS_PER_WINDOW) {
+    localWindows.set(ip, entry);
+    if (entry.count > 120) {
       return res.status(429).json({
         success: false,
         error: "Too many tracking events. Please throttle requests.",
         code: "RATE_LIMIT_EXCEEDED",
       });
     }
-
-    next();
-  };
+    if (localWindows.size > 1000) {
+      for (const [key, value] of localWindows) {
+        if (now >= value.resetAt) localWindows.delete(key);
+      }
+    }
+    return next();
+  });
 
   // Support plain text / beacon payloads alongside json
   router.post(
     "/event",
-    express.text({ type: ["text/plain", "application/json", "application/x-www-form-urlencoded"] }),
     publicRateLimiter,
+    express.text({ type: ["text/plain", "application/json", "application/x-www-form-urlencoded"] }),
     publicAnalyticsController.recordEvent,
   );
 
   router.post(
     "/collect",
-    express.text({ type: ["text/plain", "application/json", "application/x-www-form-urlencoded"] }),
     publicRateLimiter,
+    express.text({ type: ["text/plain", "application/json", "application/x-www-form-urlencoded"] }),
     publicAnalyticsController.recordEvent,
   );
 

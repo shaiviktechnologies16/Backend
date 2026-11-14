@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { AgentToolExecutorService } from "../../src/features/agent-tool/application/services/agent-tool-executor.service.js";
 
-function createService() {
+function createService(options = {}) {
   return new AgentToolExecutorService({
     workspaceApiKeyRepository: {
       findById: async () => null,
@@ -13,6 +13,9 @@ function createService() {
         throw new Error("Not used");
       },
     },
+    httpRequest: (url, requestOptions) =>
+      globalThis.fetch(url, requestOptions),
+    ...options,
   });
 }
 
@@ -136,7 +139,7 @@ test("blocks localhost URLs", async () => {
     (error) => {
       assert.equal(error.errorCode, "AGENT_TOOL_URL_BLOCKED");
 
-      assert.equal(error.message, "Agent tool URL targets a restricted host.");
+      assert.equal(error.message, "The target URL resolves to a restricted host.");
 
       return true;
     },
@@ -220,7 +223,7 @@ test("decrypts credential and injects it into HTTP headers", async () => {
       });
     };
 
-    const service = new AgentToolExecutorService({
+    const service = createService({
       workspaceApiKeyRepository,
       encryptionService,
     });

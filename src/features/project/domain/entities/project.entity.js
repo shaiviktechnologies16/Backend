@@ -41,4 +41,12 @@ export class ProjectEntity {
     this.updatedAt = updatedAt;
     this.deletedAt = deletedAt;
   }
+
+  update({ name, description, status } = {}) {
+    if (name !== undefined) this.name = name.trim();
+    if (description !== undefined) this.description = description?.trim() || null;
+    if (status !== undefined) this.status = status;
+
+    return this;
+  }
 }

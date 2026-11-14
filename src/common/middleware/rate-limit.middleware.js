@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { connectRedis } from "../../infrastructure/redis/redis.client.js";
 import { AppError } from "../errors/AppError.js";
 import { envConfig } from "../../config/index.js";
@@ -8,12 +9,6 @@ import {
 } from "../utils/security-audit-logger.util.js";
 
 const getClientIpAddress = (request) => {
-  const forwardedHeader = request.headers["x-forwarded-for"];
-
-  if (typeof forwardedHeader === "string") {
-    return forwardedHeader.split(",")[0].trim();
-  }
-
   return request.ip || request.socket?.remoteAddress || "unknown_ip";
 };
 
@@ -39,6 +34,10 @@ export const createAuthenticationRateLimiter = (customOptions = {}) => {
     15;
 
   const windowDurationInSeconds = windowDurationInMinutes * 60;
+  const keyPrefix =
+    String(customOptions.keyPrefix || "auth:rate_limit")
+      .replace(/[^a-zA-Z0-9:_-]/g, "_")
+      .slice(0, 100) || "auth:rate_limit";
 
   return async (request, response, next) => {
     try {
@@ -63,6 +62,13 @@ export const createAuthenticationRateLimiter = (customOptions = {}) => {
       try {
         redisClient = await connectRedis();
       } catch (redisErr) {
+        if (process.env.NODE_ENV === "production") {
+          throw new AppError(
+            "Authentication is temporarily unavailable. Please try again shortly.",
+            503,
+            "AUTH_RATE_LIMIT_UNAVAILABLE",
+          );
+        }
         console.warn(
           "[REDIS AUTH RATE LIMIT FAIL OPEN]",
           redisErr?.message || redisErr,
@@ -71,11 +77,22 @@ export const createAuthenticationRateLimiter = (customOptions = {}) => {
       }
 
       if (!redisClient || !redisClient.isOpen) {
+        if (process.env.NODE_ENV === "production") {
+          throw new AppError(
+            "Authentication is temporarily unavailable. Please try again shortly.",
+            503,
+            "AUTH_RATE_LIMIT_UNAVAILABLE",
+          );
+        }
         console.warn("[REDIS AUTH RATE LIMIT FAIL OPEN] Client is not ready");
         return next();
       }
 
-      const redisRateLimitKey = `auth:rate_limit:${clientIpAddress}`;
+      const clientIpHash = crypto
+        .createHash("sha256")
+        .update(clientIpAddress)
+        .digest("hex");
+      const redisRateLimitKey = `${keyPrefix}:${clientIpHash}`;
 
       const currentAttemptCount = await redisClient.incr(redisRateLimitKey);
 
@@ -108,6 +125,15 @@ export const createAuthenticationRateLimiter = (customOptions = {}) => {
       if (error instanceof AppError) {
         return next(error);
       }
+      if (process.env.NODE_ENV === "production") {
+        return next(
+          new AppError(
+            "Authentication is temporarily unavailable. Please try again shortly.",
+            503,
+            "AUTH_RATE_LIMIT_UNAVAILABLE",
+          ),
+        );
+      }
       console.warn(
         `[REDIS AUTH RATE LIMIT FAIL OPEN] ${error?.message || error}. Failing open for authentication request.`,
       );
@@ -116,10 +142,20 @@ export const createAuthenticationRateLimiter = (customOptions = {}) => {
   };
 };
 
-export const clearAuthenticationRateLimit = async (clientIpAddress) => {
+export const clearAuthenticationRateLimit = async (
+  clientIpAddress,
+  keyPrefix = "auth:rate_limit",
+) => {
   try {
     const redisClient = await connectRedis();
-    const redisRateLimitKey = `auth:rate_limit:${clientIpAddress}`;
+    const clientIpHash = crypto
+      .createHash("sha256")
+      .update(clientIpAddress)
+      .digest("hex");
+    const safeKeyPrefix = String(keyPrefix)
+      .replace(/[^a-zA-Z0-9:_-]/g, "_")
+      .slice(0, 100);
+    const redisRateLimitKey = `${safeKeyPrefix}:${clientIpHash}`;
     await redisClient.del(redisRateLimitKey);
   } catch (error) {
     console.error("Failed to clear rate limit key:", error);

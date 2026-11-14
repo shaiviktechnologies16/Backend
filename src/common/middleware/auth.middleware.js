@@ -5,10 +5,7 @@ export const authenticate = (userRepository, jwtService) => {
         return next();
       }
 
-      let authorization = req.headers.authorization;
-      if (!authorization && (req.query?.token || req.query?.accessToken)) {
-        authorization = `Bearer ${req.query.token || req.query.accessToken}`;
-      }
+      const authorization = req.headers.authorization;
 
       if (!authorization) {
         return res.status(401).json({
@@ -17,9 +14,14 @@ export const authenticate = (userRepository, jwtService) => {
         });
       }
 
-      const token = authorization.startsWith("Bearer ")
-        ? authorization.substring(7)
-        : authorization;
+      const tokenMatch = /^Bearer\s+([^\s]+)$/i.exec(authorization.trim());
+      if (!tokenMatch) {
+        return res.status(401).json({
+          success: false,
+          message: "Authorization must use a Bearer token.",
+        });
+      }
+      const token = tokenMatch[1];
       const payload = jwtService.verifyAccessToken(token);
       const user = await userRepository.findById(payload.userId);
 
@@ -46,8 +48,6 @@ export const authenticate = (userRepository, jwtService) => {
 
       next();
     } catch (error) {
-      console.log("AUTH ERROR:", error);
-
       if (error.statusCode) {
         return res.status(error.statusCode).json({
           success: false,
@@ -56,9 +56,22 @@ export const authenticate = (userRepository, jwtService) => {
         });
       }
 
-      return res.status(401).json({
+      if (
+        error.name === "JsonWebTokenError" ||
+        error.name === "TokenExpiredError" ||
+        error.name === "NotBeforeError"
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: "Invalid or expired token.",
+        });
+      }
+
+      console.error("[AUTHENTICATION_LOOKUP_FAILED]", error?.message || error);
+      return res.status(503).json({
         success: false,
-        message: "Invalid or expired token.",
+        code: "AUTHENTICATION_UNAVAILABLE",
+        message: "Authentication is temporarily unavailable.",
       });
     }
   };

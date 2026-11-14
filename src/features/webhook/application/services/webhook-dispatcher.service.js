@@ -1,8 +1,18 @@
 import { createHmac } from "crypto";
+import {
+  resolveSafeHttpTarget,
+  safeHttpRequest,
+} from "../../../../common/utils/safe-http-request.util.js";
 
 export class WebhookDispatcherService {
-  constructor({ webhookRepository }) {
+  constructor({
+    webhookRepository,
+    request = safeHttpRequest,
+    resolveTarget = resolveSafeHttpTarget,
+  }) {
     this.webhookRepository = webhookRepository;
+    this.request = request;
+    this.resolveTarget = resolveTarget;
   }
 
   generateSignature(payload, secret) {
@@ -39,12 +49,12 @@ export class WebhookDispatcherService {
       let responseStatus = null;
       let responseBody = null;
       let status = "FAILED";
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
 
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-        const response = await fetch(webhook.url, {
+        const resolvedTarget = await this.resolveTarget(webhook.url);
+        const response = await this.request(resolvedTarget.url, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -54,9 +64,10 @@ export class WebhookDispatcherService {
           },
           body: payloadString,
           signal: controller.signal,
+        }, {
+          resolvedTarget,
+          maxResponseBytes: 64 * 1024,
         });
-
-        clearTimeout(timeoutId);
 
         responseStatus = response.status;
         const text = await response.text();
@@ -68,6 +79,7 @@ export class WebhookDispatcherService {
       } catch (err) {
         responseBody = err.message || "Failed to deliver webhook payload";
       } finally {
+        clearTimeout(timeoutId);
         const durationMs = Date.now() - startTime;
 
         await this.webhookRepository

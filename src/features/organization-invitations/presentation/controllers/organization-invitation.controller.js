@@ -18,7 +18,7 @@ export class OrganizationInvitationController {
     try {
       const invitation = await this.createOrganizationInvitationUseCase.execute(
         {
-          organizationId: req.body.organizationId,
+          organizationId: req.context.organization.id,
           email: req.body.email,
           role: req.body.role,
           permissionIds: req.body.permissionIds || [],

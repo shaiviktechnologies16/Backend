@@ -4,15 +4,25 @@ import { createAuthenticationRateLimiter } from "../../../common/middleware/rate
 
 export function createAuthRoutes({ captchaMiddleware } = {}) {
   const router = Router();
-  const authenticationRateLimiter = createAuthenticationRateLimiter();
+  const registrationRateLimiter = createAuthenticationRateLimiter({
+    keyPrefix: "auth:register:rate_limit",
+    maximumAttemptsAllowed: 10,
+  });
+  const loginRateLimiter = createAuthenticationRateLimiter({
+    keyPrefix: "auth:login:rate_limit",
+  });
+  const captchaRateLimiter = createAuthenticationRateLimiter({
+    keyPrefix: "auth:captcha:rate_limit",
+    maximumAttemptsAllowed: 10,
+  });
 
-  router.get("/captcha", getCaptcha);
-  router.post("/register", register);
+  router.get("/captcha", captchaRateLimiter, getCaptcha);
+  router.post("/register", registrationRateLimiter, register);
 
   if (captchaMiddleware) {
-    router.post("/login", authenticationRateLimiter, captchaMiddleware, login);
+    router.post("/login", loginRateLimiter, captchaMiddleware, login);
   } else {
-    router.post("/login", authenticationRateLimiter, login);
+    router.post("/login", loginRateLimiter, login);
   }
 
   return router;

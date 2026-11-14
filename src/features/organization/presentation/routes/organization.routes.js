@@ -9,10 +9,20 @@ import { organizationKeyMiddleware } from "../../../../common/middleware/organiz
 
 import { uploadSingleFile } from "../../../upload/presentation/middleware/upload.middleware.js";
 
-const createOrganizationRoutes = (organizationController, authMiddleware) => {
+const createOrganizationRoutes = (
+  organizationController,
+  {
+    platformManageMiddleware,
+    platformAdminMiddleware,
+  },
+) => {
   const router = Router();
 
-  router.get("/", authMiddleware, organizationController.getOrganizations);
+  router.get(
+    "/",
+    ...platformManageMiddleware,
+    organizationController.getOrganizations,
+  );
 
   router.get(
     "/public/:organizationId",
@@ -22,40 +32,40 @@ const createOrganizationRoutes = (organizationController, authMiddleware) => {
 
   router.get(
     "/:id",
-    authMiddleware,
+    ...platformManageMiddleware,
     organizationController.getOrganizationById,
   );
 
   router.get(
     "/:id/projects",
-    authMiddleware,
+    ...platformManageMiddleware,
     organizationController.getOrganizationProjects,
   );
 
   router.post(
     "/",
-    authMiddleware,
+    ...platformManageMiddleware,
     createOrganizationValidator,
     organizationController.createOrganization,
   );
 
   router.patch(
     "/:id",
-    authMiddleware,
+    ...platformManageMiddleware,
     updateOrganizationValidator,
     organizationController.updateOrganization,
   );
 
   router.patch(
     "/:organizationId/logo",
-    authMiddleware,
+    ...platformManageMiddleware,
     uploadSingleFile,
     organizationController.updateLogo,
   );
 
   router.delete(
     "/:id",
-    authMiddleware,
+    ...platformAdminMiddleware,
     organizationController.deleteOrganization,
   );
 

@@ -35,7 +35,7 @@ export class OrganizationMemberController {
   async addMember(req, res, next) {
     try {
       const member = await this.addMemberUseCase.execute({
-        organizationId: req.body.organizationId,
+        organizationId: req.context.organization.id,
         email: req.body.email,
         role: req.body.role,
         invitedBy: req.user.id,
@@ -53,7 +53,7 @@ export class OrganizationMemberController {
   async getMembers(req, res, next) {
     try {
       const members = await this.getOrganizationMembersUseCase.execute(
-        req.query.organizationId,
+        req.context.organization.id,
       );
 
       return res.status(200).json({
@@ -68,7 +68,7 @@ export class OrganizationMemberController {
   async updateMemberRole(req, res, next) {
     try {
       const member = await this.updateMemberRoleUseCase.execute({
-        organizationId: req.body.organizationId,
+        organizationId: req.context.organization.id,
         userId: req.params.userId,
         role: req.body.role,
       });
@@ -85,7 +85,7 @@ export class OrganizationMemberController {
   async removeMember(req, res, next) {
     try {
       const result = await this.removeMemberUseCase.execute({
-        organizationId: req.body.organizationId,
+        organizationId: req.context.organization.id,
         userId: req.params.userId,
       });
 
@@ -98,7 +98,7 @@ export class OrganizationMemberController {
   async getMemberPermissions(req, res, next) {
     try {
       const result = await this.getMemberPermissionsUseCase.execute({
-        organizationId: req.query.organizationId,
+        organizationId: req.context.organization.id,
         userId: req.params.userId,
       });
 
@@ -114,7 +114,7 @@ export class OrganizationMemberController {
   async updateMemberPermissions(req, res, next) {
     try {
       const result = await this.updateMemberPermissionsUseCase.execute({
-        organizationId: req.body.organizationId,
+        organizationId: req.context.organization.id,
         userId: req.params.userId,
         permissionIds: req.body.permissionIds || [],
       });
@@ -132,7 +132,7 @@ export class OrganizationMemberController {
     try {
       const result = await this.getEnquiryNotificationRecipientsUseCase.execute(
         {
-          organizationId: req.query.organizationId,
+          organizationId: req.context.organization.id,
         },
       );
 
@@ -149,7 +149,7 @@ export class OrganizationMemberController {
     try {
       const result =
         await this.updateEnquiryNotificationRecipientsUseCase.execute({
-          organizationId: req.body.organizationId,
+          organizationId: req.context.organization.id,
           recipients: req.body.recipients || [],
         });
 

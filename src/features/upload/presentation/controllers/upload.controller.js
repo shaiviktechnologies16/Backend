@@ -6,10 +6,12 @@ export class UploadController {
     uploadFileUseCase,
     uploadLinkUseCase,
     getUploadsByPurposeUseCase,
+    storageProvider,
   }) {
     this.uploadFileUseCase = uploadFileUseCase;
     this.uploadLinkUseCase = uploadLinkUseCase;
     this.getUploadsByPurposeUseCase = getUploadsByPurposeUseCase;
+    this.storageProvider = storageProvider;
   }
 
   listByPurpose = asyncHandler(async (req, res) => {
@@ -25,10 +27,30 @@ export class UploadController {
       offset,
     });
 
+    const uploads = await Promise.all(
+      result.uploads.map(async (upload) => {
+        if (
+          upload.purpose === UploadPurpose.KNOWLEDGE_FILE &&
+          upload.storageProvider === "CLOUDINARY" &&
+          this.storageProvider?.getPrivateDownloadUrl
+        ) {
+          return {
+            ...upload,
+            storageUrl: this.storageProvider.getPrivateDownloadUrl(
+              upload.storageKey,
+              upload.originalName,
+              this.storageProvider.getResourceType(upload),
+            ),
+          };
+        }
+        return upload;
+      }),
+    );
+
     return res.json({
       success: true,
       message: "Uploads retrieved successfully.",
-      data: result.uploads,
+      data: uploads,
       meta: {
         total: result.total,
         limit,

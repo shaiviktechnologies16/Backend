@@ -38,35 +38,23 @@ test("WebhookDispatcherService dispatches event and computes signature header", 
 
   const dispatcher = new WebhookDispatcherService({
     webhookRepository: mockWebhookRepository,
+    resolveTarget: async (target) => ({ url: new URL(target) }),
+    request: async (url, options) => {
+      assert.equal(url.href, "https://example.com/webhook");
+      assert.ok(options.headers["X-Shaivik-Signature"].startsWith("sha256="));
+      assert.equal(options.headers["X-Shaivik-Event"], "lead.created");
+
+      return new Response('{"received":true}', { status: 200 });
+    },
   });
 
-  // Mock global fetch for test execution
-  const originalFetch = global.fetch;
-  global.fetch = async (url, options) => {
-    assert.equal(url, "https://example.com/webhook");
-    assert.ok(options.headers["X-Shaivik-Signature"].startsWith("sha256="));
-    assert.equal(options.headers["X-Shaivik-Event"], "lead.created");
+  const results = await dispatcher.dispatch("org-100", "lead.created", {
+    leadId: "lead-999",
+    name: "John Doe",
+  });
 
-    return {
-      ok: true,
-      status: 200,
-      async text() {
-        return '{"received":true}';
-      },
-    };
-  };
-
-  try {
-    const results = await dispatcher.dispatch("org-100", "lead.created", {
-      leadId: "lead-999",
-      name: "John Doe",
-    });
-
-    assert.equal(results.length, 1);
-    assert.equal(results[0].status, "SUCCESS");
-    assert.equal(recordedDeliveries.length, 1);
-    assert.equal(recordedDeliveries[0].status, "SUCCESS");
-  } finally {
-    global.fetch = originalFetch;
-  }
+  assert.equal(results.length, 1);
+  assert.equal(results[0].status, "SUCCESS");
+  assert.equal(recordedDeliveries.length, 1);
+  assert.equal(recordedDeliveries[0].status, "SUCCESS");
 });

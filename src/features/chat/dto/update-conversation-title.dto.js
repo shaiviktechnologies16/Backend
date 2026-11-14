@@ -1,3 +1,5 @@
+import { AppError } from "../../../common/errors/AppError.js";
+
 export class UpdateConversationTitleDto {
   constructor({ title }) {
     this.title = title?.trim();

@@ -51,7 +51,7 @@ export class ProjectController {
 
   updateProject = asyncHandler(async (req, res) => {
     const project = await this.projectService.updateProject(
-      req.user.id,
+      req.context.user.id,
       req.params.id,
       req.body,
     );
@@ -63,7 +63,10 @@ export class ProjectController {
   });
 
   deleteProject = asyncHandler(async (req, res) => {
-    await this.projectService.deleteProject(req.user.id, req.params.id);
+    await this.projectService.deleteProject(
+      req.context.user.id,
+      req.params.id,
+    );
 
     res.status(200).json({
       success: true,

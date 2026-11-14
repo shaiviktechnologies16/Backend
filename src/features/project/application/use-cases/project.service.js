@@ -1,4 +1,4 @@
-import { ProjectEntity } from "../../domain/entities/project.entity.js";
+import { ProjectEntity as Project } from "../../domain/entities/project.entity.js";
 import { AppError } from "../../../../common/errors/AppError.js";
 import { ProjectMemberRole } from "../../../project-member/domain/constants/project-member-role.js";
 
@@ -14,15 +14,12 @@ export class ProjectService {
   }
 
   async createProject(data) {
-    const project = new Project(data);
+    const project = new Project({
+      ...data,
+      createdBy: data.createdBy ?? data.userId,
+    });
 
-    const projects = await this.projectRepository.findByUserId(project.userId);
-
-    if (projects.length === 0) {
-      project.isDefault = true;
-    }
-
-    return await this.projectRepository.create(project);
+    return this.projectRepository.create(project);
   }
 
   async getProject(userId, id) {
@@ -31,6 +28,11 @@ export class ProjectService {
     if (!project) {
       throw new AppError("Project not found.", 404, "PROJECT_NOT_FOUND");
     }
+
+    await this.checkProjectAccessUseCase.execute({
+      projectId: id,
+      userId,
+    });
 
     return project;
   }
@@ -72,14 +74,6 @@ export class ProjectService {
       userId,
       allowedRoles: [ProjectMemberRole.OWNER, ProjectMemberRole.ADMIN],
     });
-
-    if (project.isDefault) {
-      throw new AppError(
-        "Default project cannot be deleted.",
-        400,
-        "DEFAULT_PROJECT_DELETE_NOT_ALLOWED",
-      );
-    }
 
     await this.projectRepository.delete(id);
 

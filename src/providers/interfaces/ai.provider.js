@@ -15,7 +15,7 @@ export class AIProvider {
     throw new Error("Method not implemented.");
   }
 
-  async *stream(messages, options = {}) {
+  async stream(messages, options = {}) {
     throw new Error("Method not implemented.");
   }
 

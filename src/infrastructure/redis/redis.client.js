@@ -17,6 +17,7 @@ const redisUrl = isPlaceholder ? null : rawRedisUrl;
 export const redisClient = redisUrl
   ? createClient({
       url: redisUrl,
+      password: process.env.REDIS_PASSWORD || undefined,
       socket: {
         keepAlive: 10000,
         reconnectStrategy: (retries) => {

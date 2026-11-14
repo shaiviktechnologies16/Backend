@@ -7,6 +7,7 @@ export const requirePermission =
     organizationMemberRepository,
     rbacRepository,
     permission,
+    allowOrganizationOwner = false,
   }) =>
   async (req, res, next) => {
     try {
@@ -61,11 +62,15 @@ export const requirePermission =
         );
       }
 
-      let permissions = [];
+      // Workspace owners have full control of their own organization. This
+      // bypass is opt-in so a workspace role can never grant platform access.
+      if (membership.role === "OWNER" && allowOrganizationOwner) {
+        return next();
+      }
 
+      let permissions = [];
       if (membership.role === "OWNER") {
         const role = await rbacRepository.getRoleByName("WORKSPACE_OWNER");
-
         if (role) {
           permissions = await rbacRepository.getPermissionsByRoleId(role.id);
         }

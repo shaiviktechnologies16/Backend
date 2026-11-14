@@ -18,7 +18,6 @@ export class UpdateKnowledgeSourceUseCase {
     sourceUrl,
     filePath,
     content,
-    status,
     metadata,
   }) {
     await this.checkProjectAccessUseCase.execute({
@@ -45,6 +44,12 @@ export class UpdateKnowledgeSourceUseCase {
         "KNOWLEDGE_SOURCE_PROJECT_MISMATCH",
       );
     }
+
+    const retrievalContentChanged =
+      (type !== undefined && type.trim() !== source.type) ||
+      (sourceUrl !== undefined && sourceUrl !== source.sourceUrl) ||
+      (filePath !== undefined && filePath !== source.filePath) ||
+      (content !== undefined && content !== source.content);
 
     if (name !== undefined) {
       if (!name?.trim()) {
@@ -82,12 +87,12 @@ export class UpdateKnowledgeSourceUseCase {
       source.content = content;
     }
 
-    if (status !== undefined) {
-      source.status = status;
-    }
-
     if (metadata !== undefined) {
       source.metadata = metadata;
+    }
+
+    if (retrievalContentChanged) {
+      source.status = "PENDING";
     }
 
     return this.knowledgeSourceRepository.update(source);

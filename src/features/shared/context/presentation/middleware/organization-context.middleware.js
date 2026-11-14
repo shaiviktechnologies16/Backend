@@ -16,7 +16,7 @@ export function organizationContextMiddleware({
       }
 
       const organization = await resolveOrganizationContextUseCase.execute(
-        req.user.id,
+        req.user,
         organizationId,
       );
 

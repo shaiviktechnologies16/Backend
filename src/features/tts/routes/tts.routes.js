@@ -10,7 +10,7 @@ export default function createTTSRoutes({
   // Max 15 MB audio -> Base64 overhead ~20 MB + JSON framing -> 25 MB default limit
   const ttsBodyLimit = process.env.TTS_MAX_BODY_SIZE || "25mb";
 
-  // 1. Authentication middleware runs first to reject unauthenticated requests early
+  // Authentication and platform TTS permission checks run before any TTS route.
   if (middleware.length > 0) {
     router.use(middleware);
   }

@@ -72,6 +72,11 @@ export class ConnectPlatformWhatsappConnectionUseCase {
         instanceName,
         webhookUrl: envConfig.evolution.webhookUrl,
       });
+    } else if (envConfig.evolution.webhookUrl) {
+      await this.platformEvolutionWhatsappProvider.setWebhook(
+        instanceName,
+        envConfig.evolution.webhookUrl,
+      );
     }
 
     const evolution =

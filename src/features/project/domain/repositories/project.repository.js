@@ -27,10 +27,6 @@ export class ProjectRepository {
     throw new Error("Method not implemented.");
   }
 
-  async findByName(organizationId, name) {
-    throw new Error("Method not implemented.");
-  }
-
   async countByOrganization(organizationId) {
     throw new Error("Method not implemented.");
   }

@@ -4,13 +4,16 @@ import {
   verifyPaymentValidator,
 } from "../validators/payment.validator.js";
 
-export function createPaymentRoutes({ paymentController, authMiddleware }) {
+export function createPaymentRoutes({ paymentController, middleware = [] }) {
   const router = Router();
+  if (middleware.length === 0) {
+    throw new Error("Payment routes require authenticated workspace context.");
+  }
 
   router.post("/webhook", paymentController.webhook);
 
-  if (authMiddleware) {
-    router.use(authMiddleware);
+  if (middleware.length > 0) {
+    router.use(...middleware);
   }
 
   router.post(

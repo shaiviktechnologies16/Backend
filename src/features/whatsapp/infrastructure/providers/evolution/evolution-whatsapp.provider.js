@@ -20,6 +20,10 @@ export class EvolutionWhatsappProvider {
     });
   }
 
+  async setWebhook(instanceName, webhookUrl) {
+    return this.evolutionApiClient.setWebhook(instanceName, webhookUrl);
+  }
+
   async fetchInstances() {
     return this.evolutionApiClient.fetchInstances();
   }

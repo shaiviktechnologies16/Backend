@@ -41,7 +41,20 @@ export class VerifyPaymentUseCase {
       paymentOrder = await this.paymentOrderRepository.findByRazorpayOrderId(finalOrderId);
     }
 
-    // Check for replay attacks / duplicate verification
+    if (
+      paymentOrder?.organizationId &&
+      organizationId &&
+      paymentOrder.organizationId !== organizationId
+    ) {
+      throw new AppError(
+        "Payment order was not found for the selected workspace.",
+        404,
+        "PAYMENT_ORDER_NOT_FOUND",
+      );
+    }
+
+    // A scoped, already-settled order is safe to acknowledge idempotently; no
+    // payment or entitlement state is changed on this path.
     if (paymentOrder && paymentOrder.status === "PAID") {
       return {
         success: true,
@@ -55,6 +68,9 @@ export class VerifyPaymentUseCase {
     let dbKeySecret = this.getPlatformConfigUseCase
       ? await this.getPlatformConfigUseCase.getValue("RAZORPAY_KEY_SECRET")
       : null;
+    let dbKeyId = this.getPlatformConfigUseCase
+      ? await this.getPlatformConfigUseCase.getValue("RAZORPAY_KEY_ID")
+      : null;
 
     if (dbKeySecret && (dbKeySecret === "YOUR_RAZORPAY_TEST_SECRET" || dbKeySecret.trim() === "")) {
       dbKeySecret = null;
@@ -64,6 +80,7 @@ export class VerifyPaymentUseCase {
       dbKeySecret ||
       process.env.RAZORPAY_KEY_SECRET ||
       (process.env.NODE_ENV === "test" ? "test_razorpay_secret" : null);
+    const keyId = dbKeyId || process.env.RAZORPAY_KEY_ID;
 
     if (!keySecret) {
       throw new AppError(
@@ -74,23 +91,18 @@ export class VerifyPaymentUseCase {
     }
 
     // Verify Razorpay HMAC-SHA256 signature
-    const generatedSignature = crypto
+    const expectedSignature = crypto
       .createHmac("sha256", keySecret)
       .update(`${finalOrderId}|${finalPaymentId}`)
-      .digest("hex");
+      .digest();
+    const receivedSignature = /^[a-f\d]{64}$/i.test(finalSignature)
+      ? Buffer.from(finalSignature, "hex")
+      : Buffer.alloc(0);
 
-    if (generatedSignature !== finalSignature) {
-      if (paymentOrder) {
-        await this.paymentOrderRepository.updateStatus(
-          paymentOrder.id,
-          "FAILED",
-          {
-            razorpayPaymentId: finalPaymentId,
-            razorpaySignature: finalSignature,
-          },
-        );
-      }
-
+    if (
+      receivedSignature.length !== expectedSignature.length ||
+      !crypto.timingSafeEqual(expectedSignature, receivedSignature)
+    ) {
       throw new AppError(
         "Payment signature verification failed.",
         400,
@@ -98,23 +110,96 @@ export class VerifyPaymentUseCase {
       );
     }
 
+    if (process.env.NODE_ENV !== "test") {
+      if (!keyId) {
+        throw new AppError(
+          "Razorpay key ID is not configured for payment status verification.",
+          503,
+          "RAZORPAY_KEY_ID_MISSING",
+        );
+      }
+
+      let providerResponse;
+      try {
+        providerResponse = await fetch(
+          `https://api.razorpay.com/v1/payments/${encodeURIComponent(finalPaymentId)}`,
+          {
+            headers: {
+              Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`,
+              Accept: "application/json",
+            },
+            signal: AbortSignal.timeout(8000),
+          },
+        );
+      } catch {
+        throw new AppError(
+          "Could not confirm payment status with Razorpay. Please retry shortly.",
+          503,
+          "RAZORPAY_STATUS_UNAVAILABLE",
+        );
+      }
+
+      if (!providerResponse.ok) {
+        throw new AppError(
+          "Could not confirm payment status with Razorpay. Please retry shortly.",
+          503,
+          "RAZORPAY_STATUS_UNAVAILABLE",
+        );
+      }
+
+      let providerPayment;
+      try {
+        providerPayment = await providerResponse.json();
+      } catch {
+        throw new AppError(
+          "Could not read payment status from Razorpay. Please retry shortly.",
+          503,
+          "RAZORPAY_STATUS_UNAVAILABLE",
+        );
+      }
+      if (
+        providerPayment.order_id !== finalOrderId ||
+        providerPayment.status !== "captured" ||
+        (paymentOrder &&
+          (Number(providerPayment.amount) !== Number(paymentOrder.amount) ||
+            String(providerPayment.currency || "").toUpperCase() !==
+              String(paymentOrder.currency || "INR").toUpperCase()))
+      ) {
+        throw new AppError(
+          "Razorpay has not confirmed a captured payment matching this order.",
+          409,
+          "PAYMENT_NOT_CAPTURED_OR_MISMATCHED",
+        );
+      }
+    }
+
     let updatedEntitlements = null;
 
     // Update payment order status to PAID if record exists
     if (paymentOrder) {
+      // Upgrade organization plan & subscription if applicable
+      if (this.entitlementService && paymentOrder.planId) {
+        if (this.entitlementService.changeSubscriptionForPayment) {
+          updatedEntitlements =
+            await this.entitlementService.changeSubscriptionForPayment(
+              paymentOrder.id,
+              paymentOrder.organizationId,
+              paymentOrder.planId,
+              paymentOrder.billingInterval,
+            );
+        } else {
+          updatedEntitlements = await this.entitlementService.changeSubscription(
+            paymentOrder.organizationId || organizationId,
+            paymentOrder.planId,
+            paymentOrder.billingInterval,
+          );
+        }
+      }
+
       await this.paymentOrderRepository.updateStatus(paymentOrder.id, "PAID", {
         razorpayPaymentId: finalPaymentId,
         razorpaySignature: finalSignature,
       });
-
-      // Upgrade organization plan & subscription if applicable
-      if (this.entitlementService && paymentOrder.planId) {
-        updatedEntitlements = await this.entitlementService.changeSubscription(
-          paymentOrder.organizationId || organizationId,
-          paymentOrder.planId,
-          paymentOrder.billingInterval,
-        );
-      }
 
       // Trigger Invoice Generation & WhatsApp Delivery asynchronously
       if (this.invoiceService) {
