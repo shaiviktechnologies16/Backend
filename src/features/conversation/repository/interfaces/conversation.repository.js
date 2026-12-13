@@ -35,6 +35,10 @@ export class ConversationRepository {
     throw new Error("Method not implemented.");
   }
 
+  async countStatusesByProjectIds(projectIds, manager = null) {
+    throw new Error("Method not implemented.");
+  }
+
   async update(conversation, manager = null) {
     throw new Error("Method not implemented.");
   }

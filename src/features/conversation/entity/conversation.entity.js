@@ -1,6 +1,7 @@
 export class Conversation {
   constructor({
     id = null,
+    conversationNumber = null,
     userId = null,
     visitorId = null,
     projectId,
@@ -16,6 +17,7 @@ export class Conversation {
     updatedAt = null,
   }) {
     this.id = id;
+    this.conversationNumber = conversationNumber;
 
     // Internal authenticated user
     this.userId = userId;

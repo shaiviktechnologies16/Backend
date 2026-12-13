@@ -52,6 +52,7 @@ export class ConversationService {
     captureLeadUseCase = null,
     leadRepository = null,
     organizationMemberRepository = null,
+    userRepository = null,
   }) {
     this.conversationRepository = conversationRepository;
     this.messageRepository = messageRepository;
@@ -80,6 +81,7 @@ export class ConversationService {
     this.captureLeadUseCase = captureLeadUseCase;
     this.leadRepository = leadRepository;
     this.organizationMemberRepository = organizationMemberRepository;
+    this.userRepository = userRepository;
     this.agentTypingRegistry = new Map();
   }
 
@@ -885,11 +887,27 @@ export class ConversationService {
       const members = await this.organizationMemberRepository.findAllByOrganization(
         organizationId,
       );
+      const handoverUserId = String(conversation.handoverAgentId);
       const member = members.find(
-        (item) => item.userId === conversation.handoverAgentId,
+        (item) => String(item.userId) === handoverUserId,
       );
-      conversation.handoverAgentName =
-        member?.fullName || member?.email || null;
+
+      if (member?.fullName || member?.email) {
+        conversation.handoverAgentName = member.fullName || member.email;
+        return conversation;
+      }
+
+      // Some legacy memberships do not include the joined user relation.
+      // Resolve the same user directly so the public widget still receives
+      // the connected agent's display name.
+      if (this.userRepository?.findById) {
+        const user = await this.userRepository.findById(
+          conversation.handoverAgentId,
+        );
+        conversation.handoverAgentName = user?.name || user?.email || null;
+      } else {
+        conversation.handoverAgentName = null;
+      }
     } catch (error) {
       console.warn(
         "[ConversationService] Could not resolve handover agent name:",
@@ -899,6 +917,26 @@ export class ConversationService {
     }
 
     return conversation;
+  }
+
+  async _hasRecentAssistantMessage(conversationId, content) {
+    if (!conversationId || !content || !this.messageRepository?.findRecentByConversationId) {
+      return false;
+    }
+
+    try {
+      const recentMessages = await this.messageRepository.findRecentByConversationId(
+        conversationId,
+        30,
+      );
+      return recentMessages.some(
+        (message) =>
+          message.role === MessageRole.ASSISTANT && message.content === content,
+      );
+    } catch (error) {
+      console.warn('[ConversationService] Handover notice dedupe check failed:', error.message);
+      return false;
+    }
   }
 
   async createConversation(
@@ -1909,12 +1947,14 @@ export class ConversationService {
           : "You have been connected to our support channel. Our automated notification system encountered a delay reaching our on-call agents, but your request is queued. Please provide your name, phone number, or email here so our team can follow up with you directly.";
       }
 
-      const assistantMsg = new Message({
-        conversationId: conversation.id,
-        role: MessageRole.ASSISTANT,
-        content: replyText,
-      });
-      await this.messageRepository.create(assistantMsg);
+      if (!(await this._hasRecentAssistantMessage(conversation.id, replyText))) {
+        const assistantMsg = new Message({
+          conversationId: conversation.id,
+          role: MessageRole.ASSISTANT,
+          content: replyText,
+        });
+        await this.messageRepository.create(assistantMsg);
+      }
       await this.safeUpdateConversation(conversation);
 
       return {
@@ -2581,12 +2621,14 @@ export class ConversationService {
           : "You have been connected to our support channel. Our automated notification system encountered a delay reaching our on-call agents, but your request is queued. Please provide your name, phone number, or email here so our team can follow up with you directly.";
       }
 
-      const assistantMsg = new Message({
-        conversationId: conversation.id,
-        role: MessageRole.ASSISTANT,
-        content: noticeText,
-      });
-      await this.messageRepository.create(assistantMsg);
+      if (!(await this._hasRecentAssistantMessage(conversation.id, noticeText))) {
+        const assistantMsg = new Message({
+          conversationId: conversation.id,
+          role: MessageRole.ASSISTANT,
+          content: noticeText,
+        });
+        await this.messageRepository.create(assistantMsg);
+      }
 
       yield {
         type: "token",
@@ -2634,22 +2676,15 @@ export class ConversationService {
           conversationId: conversation.id,
         });
 
-        const capturedLead = await this.recordVisitorLeadIfPresent({
+        await this.recordVisitorLeadIfPresent({
           conversation,
           content,
           agent,
         });
 
-        const handoverNotice = capturedLead
-          ? "Thank you! Your contact details have been recorded and sent to our support team. A representative will reach out to you shortly."
-          : isHumanHandoverIntent(content)
-            ? "Your request has already been sent to our support team, and an agent has been notified. They will join this chat or reach out to you shortly."
-            : "Your conversation is currently connected with support. A representative will respond to your messages shortly. (To switch back to the AI assistant, say 'back to AI' or click 'Return to AI').";
-
-        yield {
-          type: "token",
-          content: handoverNotice,
-        };
+        // Handover is already acknowledged by the initial handover message.
+        // Do not generate another assistant message for every visitor reply;
+        // subsequent messages are delivered directly to the support queue.
         yield { type: "done" };
         return;
       }

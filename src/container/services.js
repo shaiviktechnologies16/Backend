@@ -496,6 +496,7 @@ export const conversationService = new ConversationService({
   leadRepository: leadModule.leadRepository,
   organizationMemberRepository:
     organizationMemberModule.organizationMemberRepository,
+  userRepository,
 });
 
 whatsappModule.handleEvolutionWebhookUseCase.conversationRepository =
