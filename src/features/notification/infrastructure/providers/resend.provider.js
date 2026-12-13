@@ -12,9 +12,17 @@ export class ResendProvider extends EmailProvider {
   }
 
   async send({ to, subject, html }) {
-    const from =
+    const configuredFrom =
       (await this.getPlatformConfigUseCase.getValue("EMAIL_FROM")) ||
-      "AI Platform <onboarding@resend.dev>";
+      envConfig.email.from;
+    const platformName =
+      (await this.getPlatformConfigUseCase.getValue("PLATFORM_NAME")) ||
+      envConfig.platform.name ||
+      "Shaivik AI";
+    const configuredAddress = configuredFrom?.match(/<([^>]+)>/)?.[1] || configuredFrom;
+    const from = configuredAddress
+      ? `${platformName} <${configuredAddress}>`
+      : `${platformName} <onboarding@resend.dev>`;
 
     const response = await this.client.emails.send({
       from,

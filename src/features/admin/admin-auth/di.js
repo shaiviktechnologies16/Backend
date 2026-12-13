@@ -21,6 +21,9 @@ import { GetAdminProfileUseCase } from "./application/use-cases/get-admin-profil
 import { GetSessionsUseCase } from "./application/use-cases/get-sessions.usecase.js";
 import { LogoutAllSessionsUseCase } from "./application/use-cases/logout-all-sessions.usecase.js";
 import { RevokeSessionUseCase } from "./application/use-cases/revoke-session.usecase.js";
+import { RequestPasswordResetUseCase } from "./application/use-cases/request-password-reset.usecase.js";
+import { ResetPasswordUseCase } from "./application/use-cases/reset-password.usecase.js";
+import { PasswordResetTokenRepository } from "./infrastructure/repositories/password-reset-token.repository.js";
 
 export function createAdminAuthModule({
   dataSource,
@@ -31,10 +34,13 @@ export function createAdminAuthModule({
   organizationRepository,
   workspaceMemberPermissionRepository,
   rbacRepository,
+  emailService,
+  getPlatformConfigUseCase,
 }) {
   const adminAuthRepository = new AdminAuthRepositoryImpl(dataSource);
 
   const adminSessionRepository = new AdminSessionRepository(dataSource);
+  const passwordResetTokenRepository = new PasswordResetTokenRepository(dataSource);
 
   const userPermissionRepository = new UserPermissionRepository(dataSource);
 
@@ -112,6 +118,22 @@ export function createAdminAuthModule({
     adminSessionRepository,
   });
 
+  const requestPasswordResetUseCase = new RequestPasswordResetUseCase({
+    adminAuthRepository,
+    passwordResetTokenRepository,
+    emailService,
+    getPlatformConfigUseCase,
+    tokenHashService,
+  });
+
+  const resetPasswordUseCase = new ResetPasswordUseCase({
+    adminAuthRepository,
+    passwordResetTokenRepository,
+    passwordService,
+    adminSessionRepository,
+    tokenHashService,
+  });
+
   const adminAuthController = new AdminAuthController({
     adminLoginUseCase,
     bootstrapAdminUseCase,
@@ -123,6 +145,8 @@ export function createAdminAuthModule({
     getSessionsUseCase,
     logoutAllSessionsUseCase,
     revokeSessionUseCase,
+    requestPasswordResetUseCase,
+    resetPasswordUseCase,
   });
 
   return {
@@ -137,5 +161,7 @@ export function createAdminAuthModule({
     refreshTokenUseCase,
     logoutUseCase,
     getSessionsUseCase,
+    requestPasswordResetUseCase,
+    resetPasswordUseCase,
   };
 }
