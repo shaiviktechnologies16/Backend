@@ -40,6 +40,18 @@ export class WorkspaceDashboardRepositoryImpl extends WorkspaceDashboardReposito
       this.conversationRepository.findRecentByProjectIds(projectIds, 5),
     ]);
 
+    const dashboardConversations = recentConversations.map((conversation) => ({
+      id: conversation.id,
+      conversationNumber: conversation.conversationNumber ?? null,
+      userId: conversation.userId,
+      visitorId: conversation.visitorId,
+      projectId: conversation.projectId,
+      agentId: conversation.agentId,
+      title: conversation.title,
+      createdAt: conversation.createdAt,
+      updatedAt: conversation.updatedAt,
+    }));
+
     return new WorkspaceDashboardEntity({
       overview: {
         projects: projects.length,
@@ -55,7 +67,7 @@ export class WorkspaceDashboardRepositoryImpl extends WorkspaceDashboardReposito
         createdAt: project.createdAt,
       })),
       recentAgents,
-      recentConversations,
+      recentConversations: dashboardConversations,
       conversationStatusBreakdown,
     });
   }
