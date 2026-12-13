@@ -28,12 +28,14 @@ export class WorkspaceDashboardRepositoryImpl extends WorkspaceDashboardReposito
       memberCount,
       agentCount,
       conversationCount,
+      conversationStatusBreakdown,
       recentAgents,
       recentConversations,
     ] = await Promise.all([
       this.organizationMemberRepository.countByOrganization(organizationId),
       this.agentRepository.countByProjectIds(projectIds),
       this.conversationRepository.countByProjectIds(projectIds),
+      this.conversationRepository.countStatusesByProjectIds(projectIds),
       this.agentRepository.findRecentByProjectIds(projectIds, 5),
       this.conversationRepository.findRecentByProjectIds(projectIds, 5),
     ]);
@@ -54,6 +56,7 @@ export class WorkspaceDashboardRepositoryImpl extends WorkspaceDashboardReposito
       })),
       recentAgents,
       recentConversations,
+      conversationStatusBreakdown,
     });
   }
 }

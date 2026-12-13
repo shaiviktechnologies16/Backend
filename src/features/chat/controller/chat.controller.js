@@ -290,7 +290,9 @@ export const toggleHandover = asyncHandler(async (req, res) => {
     isHandover: Boolean(isHandover),
     userId: req.user.id,
     sendResumeMessage: !Boolean(isHandover),
-    handoverAgentId: Boolean(isHandover) ? req.user.id : null,
+    handoverAgentId: Boolean(isHandover)
+      ? req.body.handoverAgentId || req.user.id
+      : null,
   });
 
   res.status(200).json({

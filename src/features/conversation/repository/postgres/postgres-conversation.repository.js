@@ -18,6 +18,7 @@ export class PostgresConversationRepository extends ConversationRepository {
 
     return new Conversation({
       id: entity.id,
+      conversationNumber: entity.conversationNumber,
       userId: entity.userId,
       visitorId: entity.visitorId,
       projectId: entity.projectId,
@@ -228,6 +229,46 @@ export class PostgresConversationRepository extends ConversationRepository {
         projectIds,
       })
       .getCount();
+  }
+
+  async countStatusesByProjectIds(projectIds, manager = null) {
+    if (!projectIds.length) {
+      return {
+        aiActive: 0,
+        humanActive: 0,
+        waitingForHuman: 0,
+        completed: 0,
+      };
+    }
+
+    const repository = this.getRepository(manager);
+    const result = await repository
+      .createQueryBuilder("conversation")
+      .select(
+        "COALESCE(SUM(CASE WHEN conversation.isCompleted = false AND conversation.isHandover = false THEN 1 ELSE 0 END), 0)",
+        "aiActive",
+      )
+      .addSelect(
+        "COALESCE(SUM(CASE WHEN conversation.isCompleted = false AND conversation.isHandover = true AND conversation.handoverAgentId IS NOT NULL THEN 1 ELSE 0 END), 0)",
+        "humanActive",
+      )
+      .addSelect(
+        "COALESCE(SUM(CASE WHEN conversation.isCompleted = false AND conversation.isHandover = true AND conversation.handoverAgentId IS NULL THEN 1 ELSE 0 END), 0)",
+        "waitingForHuman",
+      )
+      .addSelect(
+        "COALESCE(SUM(CASE WHEN conversation.isCompleted = true THEN 1 ELSE 0 END), 0)",
+        "completed",
+      )
+      .where("conversation.projectId IN (:...projectIds)", { projectIds })
+      .getRawOne();
+
+    return {
+      aiActive: Number(result?.aiActive ?? 0),
+      humanActive: Number(result?.humanActive ?? 0),
+      waitingForHuman: Number(result?.waitingForHuman ?? 0),
+      completed: Number(result?.completed ?? 0),
+    };
   }
 
   async update(conversation, manager = null) {

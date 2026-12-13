@@ -11,6 +11,14 @@ export const ConversationOrm = new EntitySchema({
       generated: "uuid",
     },
 
+    conversationNumber: {
+      name: "conversation_number",
+      type: "integer",
+      nullable: false,
+      default: () => "nextval('conversations_conversation_number_seq')",
+      unique: true,
+    },
+
     userId: {
       name: "user_id",
       type: "uuid",
