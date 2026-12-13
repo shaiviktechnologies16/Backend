@@ -8,6 +8,7 @@ export class Conversation {
     title = "New Conversation",
     isHandover = false,
     handoverRequestedAt = null,
+    handoverAgentId = null,
     isCompleted = false,
     completedAt = null,
     completedBy = null,
@@ -28,6 +29,7 @@ export class Conversation {
     this.title = title;
     this.isHandover = isHandover;
     this.handoverRequestedAt = handoverRequestedAt;
+    this.handoverAgentId = handoverAgentId;
 
     this.isCompleted = isCompleted;
     this.completedAt = completedAt;
@@ -46,6 +48,8 @@ export class Conversation {
     this.isHandover = isHandover;
     if (isHandover) {
       this.handoverRequestedAt = new Date();
+    } else {
+      this.handoverAgentId = null;
     }
     this.updatedAt = new Date();
   }

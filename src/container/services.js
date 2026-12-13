@@ -494,6 +494,8 @@ export const conversationService = new ConversationService({
     whatsappModule.sendHandoverNotificationToWhatsappUseCase,
   captureLeadUseCase: leadModule.captureLeadUseCase,
   leadRepository: leadModule.leadRepository,
+  organizationMemberRepository:
+    organizationMemberModule.organizationMemberRepository,
 });
 
 whatsappModule.handleEvolutionWebhookUseCase.conversationRepository =

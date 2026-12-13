@@ -288,6 +288,9 @@ export const toggleHandover = asyncHandler(async (req, res) => {
   const updatedConversation = await conversationService.toggleHandoverMode({
     conversationId,
     isHandover: Boolean(isHandover),
+    userId: req.user.id,
+    sendResumeMessage: !Boolean(isHandover),
+    handoverAgentId: Boolean(isHandover) ? req.user.id : null,
   });
 
   res.status(200).json({

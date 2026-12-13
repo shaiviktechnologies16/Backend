@@ -53,6 +53,12 @@ export const ConversationOrm = new EntitySchema({
       nullable: true,
     },
 
+    handoverAgentId: {
+      name: "handover_agent_id",
+      type: "uuid",
+      nullable: true,
+    },
+
     isCompleted: {
       name: "is_completed",
       type: "boolean",

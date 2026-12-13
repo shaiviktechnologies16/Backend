@@ -31,9 +31,10 @@ export class GetProfileUseCase {
       throw error;
     }
 
+    const effectivePlatformRole = user.platformRole || user.role?.name;
     const isPlatformUser =
-      user.platformRole === "PLATFORM_ADMIN" ||
-      user.platformRole === "PLATFORM_MANAGER";
+      effectivePlatformRole === "PLATFORM_ADMIN" ||
+      effectivePlatformRole === "PLATFORM_MANAGER";
 
     const portal = isPlatformUser ? "PLATFORM" : "WORKSPACE";
 
