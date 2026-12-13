@@ -38,6 +38,7 @@ import { CompanyProfileOrmEntity } from "../features/workspace/company/infrastru
 import { WorkspaceSettingsOrmEntity } from "../features/workspace/settings/infrastructure/database/workspace-settings.orm-entity.js";
 import { WorkspaceMemberOrmEntity } from "../features/workspace/members/infrastructure/database/workspace-member.orm-entity.js";
 import { AdminSessionOrm } from "../features/admin/admin-auth/infrastructure/database/admin-session.orm.js";
+import { PasswordResetTokenOrm } from "../features/admin/admin-auth/infrastructure/database/password-reset-token.orm.js";
 import { KnowledgeSourceOrmEntity } from "../features/knowledge/infrastructure/database/knowledge-source.orm-entity.js";
 import { KnowledgeChunkOrmEntity } from "../features/knowledge/infrastructure/database/knowledge-chunk.orm-entity.js";
 import { UploadOrmEntity } from "../features/upload/infrastructure/database/upload.orm-entity.js";
@@ -139,6 +140,7 @@ export const AppDataSource = new DataSource({
     PlatformConfigOrmEntity,
     UsageOrm,
     AdminSessionOrm,
+    PasswordResetTokenOrm,
     KnowledgeSourceOrmEntity,
     KnowledgeChunkOrmEntity,
     UploadOrmEntity,

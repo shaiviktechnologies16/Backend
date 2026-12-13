@@ -14,6 +14,8 @@ export class AdminAuthController {
     getSessionsUseCase,
     logoutAllSessionsUseCase,
     revokeSessionUseCase,
+    requestPasswordResetUseCase,
+    resetPasswordUseCase,
   }) {
     this.adminLoginUseCase = adminLoginUseCase;
     this.bootstrapAdminUseCase = bootstrapAdminUseCase;
@@ -25,6 +27,8 @@ export class AdminAuthController {
     this.getSessionsUseCase = getSessionsUseCase;
     this.logoutAllSessionsUseCase = logoutAllSessionsUseCase;
     this.revokeSessionUseCase = revokeSessionUseCase;
+    this.requestPasswordResetUseCase = requestPasswordResetUseCase;
+    this.resetPasswordUseCase = resetPasswordUseCase;
   }
   /**
    * First time platform setup.
@@ -38,6 +42,16 @@ export class AdminAuthController {
       message: "Super admin created successfully.",
       data: admin,
     });
+  });
+
+  forgotPassword = asyncHandler(async (req, res) => {
+    const result = await this.requestPasswordResetUseCase.execute(req.body);
+    return res.status(200).json({ success: true, message: result.message });
+  });
+
+  resetPassword = asyncHandler(async (req, res) => {
+    const result = await this.resetPasswordUseCase.execute(req.body);
+    return res.status(200).json({ success: true, message: result.message });
   });
 
   me = asyncHandler(async (req, res) => {

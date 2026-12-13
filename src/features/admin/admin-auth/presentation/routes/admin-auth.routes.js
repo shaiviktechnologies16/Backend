@@ -25,6 +25,10 @@ export function createAdminAuthRoutes({
     keyPrefix: "admin:refresh:rate_limit",
     maximumAttemptsAllowed: 20,
   });
+  const recoveryRateLimiter = createAuthenticationRateLimiter({
+    keyPrefix: "admin:password-recovery:rate_limit",
+    maximumAttemptsAllowed: 5,
+  });
 
   router.post(
     "/bootstrap",
@@ -41,6 +45,18 @@ export function createAdminAuthRoutes({
     "/login",
     ...loginMiddlewares,
     adminAuthController.login.bind(adminAuthController),
+  );
+
+  router.post(
+    "/forgot-password",
+    recoveryRateLimiter,
+    adminAuthController.forgotPassword.bind(adminAuthController),
+  );
+
+  router.post(
+    "/reset-password",
+    recoveryRateLimiter,
+    adminAuthController.resetPassword.bind(adminAuthController),
   );
 
   router.get(

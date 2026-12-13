@@ -369,6 +369,7 @@ const adminAuthModule = createAdminAuthModule({
   rbacRepository,
   getPlatformConfigUseCase: platformConfigModule.getPlatformConfigUseCase,
   tokenHashService,
+  emailService,
 });
 
 const adminModule = createAdminModule({
