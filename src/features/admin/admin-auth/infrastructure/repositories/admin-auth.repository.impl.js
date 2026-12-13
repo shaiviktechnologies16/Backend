@@ -73,6 +73,27 @@ export class AdminAuthRepositoryImpl extends AdminAuthRepository {
   async findSuperAdmin(manager = null) {
     return this.findPlatformAdmin(manager);
   }
+
+  async findActivePlatformAdmin(manager = null) {
+    const repository = this.getRepository(manager);
+
+    const entity = await repository.findOne({
+      where: {
+        platformRole: "PLATFORM_ADMIN",
+        isActive: true,
+      },
+      relations: {
+        role: true,
+      },
+    });
+
+    if (!entity) {
+      return null;
+    }
+
+    return this.toDomain(entity);
+  }
+
   async createAdmin(admin, manager = null) {
     const repository = this.getRepository(manager);
 

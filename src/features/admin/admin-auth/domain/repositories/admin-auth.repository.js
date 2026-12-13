@@ -28,6 +28,16 @@ export class AdminAuthRepository {
   }
 
   /**
+   * Find an active platform administrator.
+   * Used to decide whether secure bootstrap recovery is still available.
+   *
+   * @returns {Promise<import("../entities/admin.entity.js").AdminEntity|null>}
+   */
+  async findActivePlatformAdmin() {
+    throw new Error("findActivePlatformAdmin() not implemented.");
+  }
+
+  /**
    * Create admin user.
    *
    * @param {import("../entities/admin.entity.js").AdminEntity} admin

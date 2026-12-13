@@ -30,7 +30,9 @@ export class AdminEntity {
   isPlatformAdmin() {
     return (
       this.platformRole === "PLATFORM_ADMIN" ||
-      this.platformRole === "PLATFORM_MANAGER"
+      this.platformRole === "PLATFORM_MANAGER" ||
+      this.role?.name === "PLATFORM_ADMIN" ||
+      this.role?.name === "PLATFORM_MANAGER"
     );
   }
 
@@ -43,7 +45,10 @@ export class AdminEntity {
   }
 
   isSuperAdmin() {
-    return this.platformRole === "PLATFORM_ADMIN";
+    return (
+      this.platformRole === "PLATFORM_ADMIN" ||
+      this.role?.name === "PLATFORM_ADMIN"
+    );
   }
 
   hasPermission(permission) {

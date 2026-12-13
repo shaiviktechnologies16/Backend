@@ -51,6 +51,7 @@ export class ConversationService {
     sendHandoverNotificationToWhatsappUseCase = null,
     captureLeadUseCase = null,
     leadRepository = null,
+    organizationMemberRepository = null,
   }) {
     this.conversationRepository = conversationRepository;
     this.messageRepository = messageRepository;
@@ -78,6 +79,7 @@ export class ConversationService {
       sendHandoverNotificationToWhatsappUseCase;
     this.captureLeadUseCase = captureLeadUseCase;
     this.leadRepository = leadRepository;
+    this.organizationMemberRepository = organizationMemberRepository;
     this.agentTypingRegistry = new Map();
   }
 
@@ -343,6 +345,14 @@ export class ConversationService {
 
     const conversation = await this.getConversation(userId, conversationId);
 
+    // The first reply claims the handover for the authenticated workspace
+    // member. This gives the visitor a stable, human-readable agent name.
+    if (conversation.isHandover && !conversation.handoverAgentId && userId) {
+      conversation.handoverAgentId = userId;
+      await this.safeUpdateConversation(conversation);
+    }
+    await this._attachHandoverAgentName(conversation);
+
     this.setAgentTyping({ conversationId, isTyping: false });
 
     await this.safeUpdateConversation(conversation);
@@ -364,6 +374,7 @@ export class ConversationService {
         content: createdMessage.content,
         createdAt: createdMessage.createdAt || new Date().toISOString(),
       },
+      handoverAgentName: conversation.handoverAgentName ?? null,
       updatedAt: conversation.updatedAt
         ? conversation.updatedAt.toISOString()
         : new Date().toISOString(),
@@ -400,7 +411,14 @@ export class ConversationService {
     return createdMessage;
   }
 
-  async toggleHandoverMode({ conversationId, isHandover, lastMessage = null }) {
+  async toggleHandoverMode({
+    conversationId,
+    isHandover,
+    lastMessage = null,
+    userId = null,
+    sendResumeMessage = false,
+    handoverAgentId = null,
+  }) {
     const conversation =
       await this.conversationRepository.findById(conversationId);
     if (!conversation) {
@@ -413,7 +431,25 @@ export class ConversationService {
 
     const wasHandover = conversation.isHandover;
     conversation.setHandoverMode(Boolean(isHandover));
+    if (Boolean(isHandover) && handoverAgentId) {
+      conversation.handoverAgentId = handoverAgentId;
+    }
     const updated = await this.conversationRepository.update(conversation);
+
+    if (!Boolean(isHandover) && wasHandover && sendResumeMessage && userId) {
+      const agent = await this.agentRepository.findById(conversation.agentId);
+      const companyName =
+        agent?.widgetConfig?.companyName ||
+        process.env.COMPANY_NAME ||
+        "Shaivik Technologies";
+      const resumeMessage = `Thank you for contacting ${companyName}. We hope your query was resolved by our support team. I’m now back to assist you with anything else you may need. How can I help you today?`;
+
+      await this.sendAgentReply({
+        userId,
+        conversationId: conversation.id,
+        content: resumeMessage,
+      });
+    }
 
     let notificationSent = false;
     let notificationError = null;
@@ -828,6 +864,40 @@ export class ConversationService {
       userId,
     });
 
+    await this._attachHandoverAgentName(conversation);
+    return conversation;
+  }
+
+  async _attachHandoverAgentName(conversation) {
+    if (!conversation?.handoverAgentId) {
+      conversation.handoverAgentName = null;
+      return conversation;
+    }
+
+    try {
+      const agent = await this.agentRepository.findById(conversation.agentId);
+      const organizationId = agent?.project?.organizationId;
+      if (!organizationId || !this.organizationMemberRepository) {
+        conversation.handoverAgentName = null;
+        return conversation;
+      }
+
+      const members = await this.organizationMemberRepository.findAllByOrganization(
+        organizationId,
+      );
+      const member = members.find(
+        (item) => item.userId === conversation.handoverAgentId,
+      );
+      conversation.handoverAgentName =
+        member?.fullName || member?.email || null;
+    } catch (error) {
+      console.warn(
+        "[ConversationService] Could not resolve handover agent name:",
+        error.message,
+      );
+      conversation.handoverAgentName = null;
+    }
+
     return conversation;
   }
 
@@ -861,7 +931,13 @@ export class ConversationService {
       userId,
     });
 
-    return await this.conversationRepository.findAllByProject(projectId);
+    const conversations = await this.conversationRepository.findAllByProject(projectId);
+    await Promise.all(
+      conversations.map((conversation) =>
+        this._attachHandoverAgentName(conversation),
+      ),
+    );
+    return conversations;
   }
 
   async buildRagSystemMessage({
@@ -1859,6 +1935,25 @@ export class ConversationService {
         console.log("[ChatDebug] HANDOVER_RESET_TO_AI", {
           conversationId: conversation.id,
         });
+
+        const companyName =
+          agent?.widgetConfig?.companyName ||
+          process.env.COMPANY_NAME ||
+          "Shaivik Technologies";
+        const returnToAiReply = `Thank you for contacting ${companyName}. We hope your query was resolved by our support team. I’m now back to assist you with anything else you may need. How can I help you today?`;
+        await this.messageRepository.create(
+          new Message({
+            conversationId: conversation.id,
+            role: MessageRole.ASSISTANT,
+            content: returnToAiReply,
+          }),
+        );
+
+        return {
+          conversation,
+          reply: returnToAiReply,
+          isHandover: false,
+        };
       } else {
         await this.recordVisitorLeadIfPresent({
           conversation,
@@ -2513,6 +2608,26 @@ export class ConversationService {
           requestId,
           conversationId: conversation.id,
         });
+
+        const companyName =
+          agent?.widgetConfig?.companyName ||
+          process.env.COMPANY_NAME ||
+          "Shaivik Technologies";
+        const returnToAiReply = `Thank you for contacting ${companyName}. We hope your query was resolved by our support team. I’m now back to assist you with anything else you may need. How can I help you today?`;
+        await this.messageRepository.create(
+          new Message({
+            conversationId: conversation.id,
+            role: MessageRole.ASSISTANT,
+            content: returnToAiReply,
+          }),
+        );
+
+        yield {
+          type: "token",
+          content: returnToAiReply,
+        };
+        yield { type: "done" };
+        return;
       } else {
         console.log("[PublicChatDebug] CONVERSATION_IS_IN_HANDOVER_MODE", {
           requestId,
@@ -3486,12 +3601,14 @@ export class ConversationService {
       conversation.id,
     );
     const messages = this._sanitizePublicMessages(conversation, rawMessages);
+    await this._attachHandoverAgentName(conversation);
 
     return {
       conversation: {
         id: conversation.id,
         isHandover: Boolean(conversation.isHandover),
         isCompleted: Boolean(conversation.isCompleted),
+        handoverAgentName: conversation.handoverAgentName ?? null,
         isAgentTyping: conversation.isHandover
           ? this.isAgentTyping(conversation.id)
           : false,
@@ -3633,12 +3750,14 @@ export class ConversationService {
         activeConv.id,
       );
       const messages = this._sanitizePublicMessages(activeConv, rawMessages);
+      await this._attachHandoverAgentName(activeConv);
 
       return {
         conversation: {
           id: activeConv.id,
           isHandover: Boolean(activeConv.isHandover),
           isCompleted: Boolean(activeConv.isCompleted),
+          handoverAgentName: activeConv.handoverAgentName ?? null,
           isAgentTyping: activeConv.isHandover
             ? this.isAgentTyping(activeConv.id)
             : false,

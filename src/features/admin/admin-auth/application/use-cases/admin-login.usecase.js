@@ -69,9 +69,7 @@ export class AdminLoginUseCase {
       admin.id,
     );
 
-    const isPlatformUser =
-      admin.platformRole === ADMIN_AUTH.ROLES.PLATFORM_ADMIN ||
-      admin.platformRole === ADMIN_AUTH.ROLES.PLATFORM_MANAGER;
+    const isPlatformUser = admin.isPlatformAdmin();
 
     const workspaceRoles = ["OWNER", "ADMIN", "MEMBER"];
 
@@ -116,7 +114,7 @@ export class AdminLoginUseCase {
 
     let permissions = [];
 
-    if (admin.platformRole === ADMIN_AUTH.ROLES.PLATFORM_ADMIN) {
+    if (admin.isSuperAdmin()) {
       permissions = await this.permissionRepository.findAll();
     } else if (isPlatformUser) {
       permissions = await this.getUserPermissionsUseCase.execute(admin.id);
@@ -159,10 +157,16 @@ export class AdminLoginUseCase {
       };
     });
 
+    const effectivePlatformRole = admin.isPlatformAdmin()
+      ? admin.isSuperAdmin()
+        ? ADMIN_AUTH.ROLES.PLATFORM_ADMIN
+        : ADMIN_AUTH.ROLES.PLATFORM_MANAGER
+      : null;
+
     const accessToken = await this.jwtService.generateAccessToken({
       userId: admin.id,
       email: admin.email,
-      platformRole: isPlatformUser ? admin.platformRole : null,
+      platformRole: effectivePlatformRole,
     });
 
     const refreshToken = await this.jwtService.generateRefreshToken({
@@ -181,11 +185,16 @@ export class AdminLoginUseCase {
       ipAddress: sessionContext.ipAddress,
     });
 
+    const adminForResponse = {
+      ...admin,
+      platformRole: effectivePlatformRole,
+    };
+
     return new AdminLoginResponseDto({
       portal,
       accessToken,
       refreshToken,
-      admin,
+      admin: adminForResponse,
       permissions: permissions.map((permission) => permission.permissionKey),
       organizations: organizationsResponse,
     });

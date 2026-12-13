@@ -27,11 +27,15 @@ export class BootstrapAdminUseCase {
       );
     }
 
-    const existingSuperAdmin = await this.adminAuthRepository.findSuperAdmin();
+    // A disabled seed admin must not permanently block recovery. The setup
+    // token is required, and recovery remains unavailable while any active
+    // platform administrator exists.
+    const existingSuperAdmin =
+      await this.adminAuthRepository.findActivePlatformAdmin();
 
     if (existingSuperAdmin) {
       throw new AppError(
-        "Admin bootstrap already completed.",
+        "An active platform administrator already exists.",
         409,
         "ADMIN_ALREADY_EXISTS",
       );
