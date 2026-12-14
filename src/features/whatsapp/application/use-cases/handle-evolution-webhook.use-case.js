@@ -165,7 +165,7 @@ export class HandleEvolutionWebhookUseCase {
         visitorId,
         projectId,
         agentId,
-        title: `WhatsApp: ${phoneNumber}`,
+        title: "New Conversation",
       });
       conversation = await this.conversationRepository.create(newConv);
     }

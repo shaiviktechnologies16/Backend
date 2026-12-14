@@ -44,6 +44,17 @@ export class GetPublicAgentConfigUseCase {
       );
     }
 
+    // This endpoint is unauthenticated because it is used by public embeds.
+    // Never expose configuration for a private agent just because its UUID is
+    // discoverable elsewhere in the application.
+    if (agent.visibility !== "PUBLIC" || !agent.publicKey) {
+      throw new AppError(
+        "Agent is not publicly accessible.",
+        403,
+        "AGENT_NOT_PUBLIC",
+      );
+    }
+
     const organization = await this.getPublicOrganizationUseCase.execute(
       agent.project.organizationId,
     );

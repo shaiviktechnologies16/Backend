@@ -279,6 +279,21 @@ export class PostgresConversationRepository extends ConversationRepository {
     return this.findById(conversation.id, manager);
   }
 
+  async updateGeneratedTitleIfPlaceholder(conversationId, title, manager = null) {
+    const repository = this.getRepository(manager);
+    const result = await repository
+      .createQueryBuilder()
+      .update()
+      .set({ title, updatedAt: new Date() })
+      .where("id = :conversationId", { conversationId })
+      .andWhere("(title IS NULL OR title = :placeholder)", {
+        placeholder: "New Conversation",
+      })
+      .execute();
+
+    return (result.affected ?? 0) > 0;
+  }
+
   async delete(id, manager = null) {
     const repository = this.getRepository(manager);
 

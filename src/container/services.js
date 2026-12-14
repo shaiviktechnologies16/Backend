@@ -6,6 +6,7 @@ import { createOrganizationModelAccessModule } from "../features/platform/organi
 import { createPlatformApiKeysModule } from "../features/platform/api-keys/di.js";
 import { AuthService } from "../features/auth/service/auth.service.js";
 import { ConversationService } from "../features/conversation/service/conversation.service.js";
+import { ConversationTitleService } from "../features/conversation/service/conversation-title.service.js";
 import { PostgresUserRepository } from "../features/auth/repository/postgres/postgres-user.repository.js";
 import { PostgresConversationRepository } from "../features/conversation/repository/postgres/postgres-conversation.repository.js";
 import { PostgresMessageRepository } from "../features/message/repository/postgres/postgres-message.repository.js";
@@ -70,6 +71,7 @@ import { GetTokenUsageAnalyticsUseCase } from "../features/usage/application/use
 import { DailyConversationClosureService } from "../features/conversation/service/daily-conversation-closure.service.js";
 import { DailyClosureScheduler } from "../infrastructure/scheduler/daily-closure.scheduler.js";
 import { createQuotationModule } from "../features/quotation/di.js";
+import { redisClient } from "../infrastructure/redis/redis.client.js";
 
 const promptBuilder = new PromptBuilder();
 export const jwtService = new JwtService();
@@ -141,6 +143,12 @@ const aiProviderFactory = createAIProviderFactory({
     platformApiKeysModule.getPlatformApiKeyValueUseCase,
 
   getPlatformConfigUseCase: platformConfigModule.getPlatformConfigUseCase,
+});
+
+const conversationTitleService = new ConversationTitleService({
+  conversationRepository,
+  aiProviderFactory,
+  redisClient,
 });
 
 const ttsProviderFactory = createTTSProviderFactory({
@@ -498,6 +506,7 @@ export const conversationService = new ConversationService({
   organizationMemberRepository:
     organizationMemberModule.organizationMemberRepository,
   userRepository,
+  conversationTitleService,
 });
 
 whatsappModule.handleEvolutionWebhookUseCase.conversationRepository =
