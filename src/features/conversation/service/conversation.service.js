@@ -53,6 +53,7 @@ export class ConversationService {
     leadRepository = null,
     organizationMemberRepository = null,
     userRepository = null,
+    conversationTitleService = null,
   }) {
     this.conversationRepository = conversationRepository;
     this.messageRepository = messageRepository;
@@ -82,6 +83,7 @@ export class ConversationService {
     this.leadRepository = leadRepository;
     this.organizationMemberRepository = organizationMemberRepository;
     this.userRepository = userRepository;
+    this.conversationTitleService = conversationTitleService;
     this.agentTypingRegistry = new Map();
   }
 
@@ -208,6 +210,16 @@ export class ConversationService {
     } else {
       conv.title = title;
     }
+  }
+
+  _scheduleConversationTitle({ conversation, userMessage, assistantMessage }) {
+    if (!this.conversationTitleService?.schedule) return;
+
+    void this.conversationTitleService.schedule({
+      conversation,
+      userMessage,
+      assistantMessage,
+    });
   }
 
   extractVisitorName(content) {
@@ -1279,6 +1291,12 @@ export class ConversationService {
       await this.messageRepository.create(assistantMessage, manager);
     });
 
+    this._scheduleConversationTitle({
+      conversation,
+      userMessage: content,
+      assistantMessage: reply,
+    });
+
     return {
       conversationId: conversation.id,
       agentId: conversation.agentId,
@@ -1756,6 +1774,12 @@ export class ConversationService {
       console.log("[ChatDebug] final response persisted");
     });
 
+    this._scheduleConversationTitle({
+      conversation,
+      userMessage: content,
+      assistantMessage: reply,
+    });
+
     console.log("[CONVERSATION TIMING COMPLETE]", {
       totalMs: Date.now() - requestStartedAt,
       intentClassificationMs,
@@ -1771,6 +1795,30 @@ export class ConversationService {
     yield {
       type: "done",
     };
+  }
+
+  async sendMessagePublic({ conversationId, content, agentId, projectId }) {
+    const conversation = conversationId
+      ? await this.conversationRepository.findById(conversationId)
+      : null;
+    const agent = await this.agentRepository.findById(
+      agentId || conversation?.agentId,
+    );
+
+    if (!agent?.publicKey) {
+      throw new AppError(
+        "Public agent configuration is unavailable.",
+        500,
+        "PUBLIC_AGENT_CONFIGURATION_MISSING",
+      );
+    }
+
+    return this.sendPublicMessage(
+      agent.publicKey,
+      content,
+      conversation?.visitorId ?? null,
+      conversationId ?? null,
+    );
   }
 
   async sendPublicMessage(
@@ -2178,6 +2226,12 @@ export class ConversationService {
         }),
         queryRunner.manager,
       );
+    });
+
+    this._scheduleConversationTitle({
+      conversation,
+      userMessage: content,
+      assistantMessage: reply,
     });
 
     return {
@@ -3354,6 +3408,12 @@ export class ConversationService {
 
         await this.messageRepository.create(assistantMessage, manager);
         createdAssistantMessage = assistantMessage;
+      });
+
+      this._scheduleConversationTitle({
+        conversation,
+        userMessage: content,
+        assistantMessage: reply,
       });
 
       if (createdAssistantMessage) {

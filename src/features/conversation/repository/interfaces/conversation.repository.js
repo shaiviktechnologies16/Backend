@@ -43,6 +43,10 @@ export class ConversationRepository {
     throw new Error("Method not implemented.");
   }
 
+  async updateGeneratedTitleIfPlaceholder(conversationId, title, manager = null) {
+    throw new Error("Method not implemented.");
+  }
+
   async delete(id, manager = null) {
     throw new Error("Method not implemented.");
   }
