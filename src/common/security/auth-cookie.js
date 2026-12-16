@@ -1,10 +1,14 @@
 export const ACCESS_TOKEN_COOKIE = "shaivik_access_token";
 export const REFRESH_TOKEN_COOKIE = "shaivik_refresh_token";
 
+const authCookieSameSite = () =>
+  process.env.AUTH_COOKIE_SAMESITE ||
+  (process.env.NODE_ENV === "production" ? "none" : "lax");
+
 const cookieOptions = (maxAge) => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
-  sameSite: process.env.AUTH_COOKIE_SAMESITE || "lax",
+  sameSite: authCookieSameSite(),
   path: "/",
   maxAge,
 });
@@ -26,7 +30,7 @@ export const clearAuthCookies = (res) => {
   const options = {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.AUTH_COOKIE_SAMESITE || "lax",
+    sameSite: authCookieSameSite(),
     path: "/",
   };
 
