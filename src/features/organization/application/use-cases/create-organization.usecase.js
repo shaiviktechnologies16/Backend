@@ -23,6 +23,7 @@ export class CreateOrganizationUseCase {
     emailService,
     planRepository,
     organizationModelEntitlementService,
+    getPlatformConfigUseCase,
   }) {
     this.dataSource = dataSource;
     this.organizationRepository = organizationRepository;
@@ -37,6 +38,7 @@ export class CreateOrganizationUseCase {
     this.planRepository = planRepository;
     this.organizationModelEntitlementService =
       organizationModelEntitlementService;
+    this.getPlatformConfigUseCase = getPlatformConfigUseCase;
   }
 
   async execute({
@@ -49,13 +51,6 @@ export class CreateOrganizationUseCase {
     createdBy,
     permissions = [],
   }) {
-    if (!permissions.length) {
-      throw new AppError(
-        "At least one permission must be selected.",
-        400,
-        "PERMISSIONS_REQUIRED",
-      );
-    }
     const result = await this.dataSource.transaction(async (manager) => {
       const email = ownerEmail.trim().toLowerCase();
 
@@ -177,22 +172,24 @@ export class CreateOrganizationUseCase {
 
       const createdInvitation =
         await this.organizationInvitationRepository.create(invitation, manager);
-      const permissionEntities =
-        await this.permissionRepository.findByKeys(permissions);
+      if (permissions.length) {
+        const permissionEntities =
+          await this.permissionRepository.findByKeys(permissions);
 
-      if (permissionEntities.length !== permissions.length) {
-        throw new AppError(
-          "One or more permissions are invalid.",
-          400,
-          "INVALID_PERMISSIONS",
+        if (permissionEntities.length !== permissions.length) {
+          throw new AppError(
+            "One or more permissions are invalid.",
+            400,
+            "INVALID_PERMISSIONS",
+          );
+        }
+
+        await this.organizationInvitationPermissionRepository.replacePermissions(
+          createdInvitation.id,
+          permissionEntities.map((permission) => permission.id),
+          manager,
         );
       }
-
-      await this.organizationInvitationPermissionRepository.replacePermissions(
-        createdInvitation.id,
-        permissionEntities.map((permission) => permission.id),
-        manager,
-      );
 
       return {
         organization: createdOrganization,
@@ -204,10 +201,19 @@ export class CreateOrganizationUseCase {
     try {
       const inviter = await this.userRepository.findById(createdBy);
 
+      const configuredFrom = this.getPlatformConfigUseCase
+        ? await this.getPlatformConfigUseCase.getValue("EMAIL_FROM")
+        : null;
+      const configuredPlatformName = this.getPlatformConfigUseCase
+        ? await this.getPlatformConfigUseCase.getValue("PLATFORM_NAME")
+        : null;
+      const configuredSenderName = configuredFrom?.match(/^\s*([^<]+?)\s*</)?.[1]?.trim();
+      const inviterName = configuredSenderName || configuredPlatformName || envConfig.platform.name;
+
       await this.emailService.sendOrganizationInvitation({
         email: result.email,
         organizationName: result.organization.name,
-        inviterName: envConfig.platform.name,
+        inviterName,
         invitationToken: result.invitation.token,
         role: OrganizationRole.OWNER,
       });

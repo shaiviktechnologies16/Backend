@@ -1,18 +1,26 @@
 import { UserContextEntity } from "../../domain/entities/user-context.entity.js";
+import {
+  ACCESS_TOKEN_COOKIE,
+  getCookie,
+} from "../../../../../common/security/auth-cookie.js";
 
 export const authenticateMiddleware = ({ jwtService, userRepository }) => {
   return async (req, res, next) => {
     const authorization = req.headers.authorization;
+    const cookieToken = getCookie(req, ACCESS_TOKEN_COOKIE);
+    const tokenMatch = authorization
+      ? /^Bearer\s+([^\s]+)$/i.exec(authorization.trim())
+      : null;
+    const token = cookieToken || tokenMatch?.[1];
 
-    if (!authorization) {
+    if (!token) {
       return res.status(401).json({
         success: false,
         message: "Authentication required.",
       });
     }
 
-    const tokenMatch = /^Bearer\s+([^\s]+)$/i.exec(authorization.trim());
-    if (!tokenMatch) {
+    if (!cookieToken && authorization && !tokenMatch) {
       return res.status(401).json({
         success: false,
         message: "Authorization must use a Bearer token.",
@@ -20,7 +28,7 @@ export const authenticateMiddleware = ({ jwtService, userRepository }) => {
     }
 
     try {
-      const payload = jwtService.verifyAccessToken(tokenMatch[1]);
+      const payload = jwtService.verifyAccessToken(token);
       const user = await userRepository.findById(payload.userId);
 
       if (!user) {

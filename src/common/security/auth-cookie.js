@@ -1,0 +1,59 @@
+export const ACCESS_TOKEN_COOKIE = "shaivik_access_token";
+export const REFRESH_TOKEN_COOKIE = "shaivik_refresh_token";
+
+const cookieOptions = (maxAge) => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: process.env.AUTH_COOKIE_SAMESITE || "lax",
+  path: "/",
+  maxAge,
+});
+
+export const setAuthCookies = (res, accessToken, refreshToken) => {
+  res.cookie(
+    ACCESS_TOKEN_COOKIE,
+    accessToken,
+    cookieOptions(Number(process.env.AUTH_ACCESS_COOKIE_MAX_AGE_MS || 60 * 60 * 1000)),
+  );
+  res.cookie(
+    REFRESH_TOKEN_COOKIE,
+    refreshToken,
+    cookieOptions(Number(process.env.AUTH_REFRESH_COOKIE_MAX_AGE_MS || 7 * 24 * 60 * 60 * 1000)),
+  );
+};
+
+export const clearAuthCookies = (res) => {
+  const options = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.AUTH_COOKIE_SAMESITE || "lax",
+    path: "/",
+  };
+
+  res.clearCookie(ACCESS_TOKEN_COOKIE, options);
+  res.clearCookie(REFRESH_TOKEN_COOKIE, options);
+};
+
+export const parseCookieHeader = (header = "") =>
+  header.split(";").reduce((cookies, part) => {
+    const separator = part.indexOf("=");
+    if (separator < 0) return cookies;
+
+    const name = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+    if (!name) return cookies;
+
+    try {
+      cookies[name] = decodeURIComponent(value);
+    } catch {
+      cookies[name] = value;
+    }
+    return cookies;
+  }, {});
+
+export const getCookie = (req, name) => {
+  const cookieHeader =
+    req.headers?.cookie || req.headers?.Cookie || req.get?.("cookie") || "";
+
+  return parseCookieHeader(cookieHeader)[name];
+};

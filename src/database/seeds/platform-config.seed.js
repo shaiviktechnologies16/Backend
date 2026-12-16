@@ -96,7 +96,7 @@ const configs = [
   },
   {
     configKey: "PLATFORM_NAME",
-    configValue: "AI Platform",
+    configValue: "Admin Platform",
     isSecret: false,
     description: "Platform display name",
   },

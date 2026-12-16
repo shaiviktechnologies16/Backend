@@ -1,3 +1,5 @@
+import { ACCESS_TOKEN_COOKIE, getCookie } from "../security/auth-cookie.js";
+
 export const authenticate = (userRepository, jwtService) => {
   return async (req, res, next) => {
     try {
@@ -6,22 +8,27 @@ export const authenticate = (userRepository, jwtService) => {
       }
 
       const authorization = req.headers.authorization;
+      const cookieToken = getCookie(req, ACCESS_TOKEN_COOKIE);
+      const tokenMatch = authorization
+        ? /^Bearer\s+([^\s]+)$/i.exec(authorization.trim())
+        : null;
+      // Prefer the HttpOnly cookie. This prevents an expired legacy bearer
+      // token from overriding a valid cookie during the migration.
+      const token = cookieToken || tokenMatch?.[1];
 
-      if (!authorization) {
+      if (!token) {
         return res.status(401).json({
           success: false,
-          message: "Authorization header is required.",
+          message: "Authentication is required.",
         });
       }
 
-      const tokenMatch = /^Bearer\s+([^\s]+)$/i.exec(authorization.trim());
-      if (!tokenMatch) {
+      if (!cookieToken && authorization && !tokenMatch) {
         return res.status(401).json({
           success: false,
           message: "Authorization must use a Bearer token.",
         });
       }
-      const token = tokenMatch[1];
       const payload = jwtService.verifyAccessToken(token);
       const user = await userRepository.findById(payload.userId);
 
