@@ -1,6 +1,12 @@
 import { asyncHandler } from "../../../../../common/utils/asyncHandler.js";
 
 import { AdminLoginDto } from "../../application/dto/admin-login.dto.js";
+import {
+  clearAuthCookies,
+  getCookie,
+  REFRESH_TOKEN_COOKIE,
+  setAuthCookies,
+} from "../../../../../common/security/auth-cookie.js";
 
 export class AdminAuthController {
   constructor({
@@ -87,7 +93,12 @@ export class AdminAuthController {
       ipAddress: req.ip,
     });
 
-    return res.status(200).json(result);
+    setAuthCookies(res, result.data.accessToken, result.data.refreshToken);
+    const safeData = { ...result.data };
+    delete safeData.accessToken;
+    delete safeData.refreshToken;
+
+    return res.status(200).json({ ...result, data: safeData });
   });
   /**
    * Change logged-in admin password
@@ -117,13 +128,13 @@ export class AdminAuthController {
 
   async refreshToken(req, res, next) {
     try {
-      const result = await this.refreshTokenUseCase.execute(
-        req.body.refreshToken,
-      );
+      const refreshToken = req.body?.refreshToken || getCookie(req, REFRESH_TOKEN_COOKIE);
+      const result = await this.refreshTokenUseCase.execute(refreshToken);
+      setAuthCookies(res, result.accessToken, result.refreshToken);
 
       return res.json({
         success: true,
-        data: result,
+        data: {},
       });
     } catch (error) {
       next(error);
@@ -132,11 +143,15 @@ export class AdminAuthController {
 
   async logout(req, res, next) {
     try {
-      const result = await this.logoutUseCase.execute(req.body.refreshToken);
+      const refreshToken = req.body?.refreshToken || getCookie(req, REFRESH_TOKEN_COOKIE);
+      if (refreshToken) {
+        await this.logoutUseCase.execute(refreshToken);
+      }
+      clearAuthCookies(res);
 
       return res.json({
         success: true,
-        message: result.message,
+        message: "Logout successful.",
       });
     } catch (error) {
       next(error);

@@ -5,6 +5,12 @@ export const organizationInvitationTemplate = ({
   role = "MEMBER",
 }) => {
   const subject = `You're invited to join ${organizationName}`;
+  const initials = String(inviterName || "Company")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word.charAt(0).toUpperCase())
+    .join("");
 
   const roleLabel = role.replace(/_/g, " ");
 
@@ -25,7 +31,7 @@ export const organizationInvitationTemplate = ({
     margin:0;
     padding:0;
     background:#f4f7fb;
-    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+    font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
     color:#172033;
   "
 >
@@ -89,7 +95,7 @@ export const organizationInvitationTemplate = ({
                         color:#64748b;
                       "
                     >
-                      AI Platform
+                      Organization workspace
                     </div>
                   </td>
 
@@ -107,7 +113,7 @@ export const organizationInvitationTemplate = ({
                         font-weight:700;
                       "
                     >
-                      AI
+                      ${initials}
                     </div>
                   </td>
 

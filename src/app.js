@@ -67,6 +67,7 @@ import { createPublicTTSRoutes } from "./features/tts/routes/public-tts.routes.j
 import { createOrganizationEnquiriesRoutes } from "./features/lead/presentation/routes/organization-enquiries.routes.js";
 import createAiVideoRoutes from "./features/ai-video/presentation/routes/ai-video.routes.js";
 import { createQuotationRoutes } from "./features/quotation/presentation/routes/quotation.routes.js";
+import { createWebsiteCmsRoutes, createPublicWebsiteRoutes, createPlatformWebsiteRoutes } from "./features/website-cms/presentation/website-cms.routes.js";
 import {
   userRepository,
   jwtService,
@@ -108,6 +109,7 @@ import {
   leadModule,
   aiVideoModule,
   quotationModule,
+  websiteCmsModule,
 } from "./container/services.js";
 import { errorMiddleware } from "./common/middleware/error.middleware.js";
 import { createEntitlementMiddleware } from "./common/middleware/entitlement.middleware.js";
@@ -555,6 +557,39 @@ app.use(
   createCompanyProfileRoutes({
     companyProfileController: companyProfileModule.companyProfileController,
     middleware: companyProfileModule.contextMiddleware,
+  }),
+);
+
+app.use(
+  "/api/v1/workspace/websites",
+  createWebsiteCmsRoutes({
+    controller: websiteCmsModule.controller,
+    workspaceMiddleware: contextModule.middlewares.workspaceContextMiddleware,
+    permissions: {
+      getUserPermissionsUseCase: adminModule.getUserPermissionsUseCase,
+      workspaceMemberPermissionRepository: contextModule.workspaceMemberPermissionRepository,
+      organizationMemberRepository: organizationMemberModule.organizationMemberRepository,
+      rbacRepository,
+    },
+  }),
+);
+
+app.use(
+  "/api/v1/public/websites",
+  createPublicWebsiteRoutes({ controller: websiteCmsModule.controller }),
+);
+
+app.use(
+  "/api/v1/platform/websites",
+  createPlatformWebsiteRoutes({
+    controller: websiteCmsModule.controller,
+    middleware: [
+      authMiddleware,
+      requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+        PlatformRole.PLATFORM_ADMIN,
+        PlatformRole.PLATFORM_MANAGER,
+      ]),
+    ],
   }),
 );
 

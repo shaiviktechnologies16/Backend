@@ -27,6 +27,7 @@ export const createOrganizationModule = ({
   organizationInvitationRepository,
   organizationInvitationPermissionRepository,
   organizationModelEntitlementService,
+  getPlatformConfigUseCase,
 }) => {
   const organizationRepository = new OrganizationRepositoryImpl(AppDataSource);
 
@@ -55,6 +56,7 @@ export const createOrganizationModule = ({
     emailService,
     planRepository,
     organizationModelEntitlementService,
+    getPlatformConfigUseCase,
   });
 
   const getOrganizationsUseCase = new GetOrganizationsUseCase(

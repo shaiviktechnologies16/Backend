@@ -72,6 +72,7 @@ import { DailyConversationClosureService } from "../features/conversation/servic
 import { DailyClosureScheduler } from "../infrastructure/scheduler/daily-closure.scheduler.js";
 import { createQuotationModule } from "../features/quotation/di.js";
 import { redisClient } from "../infrastructure/redis/redis.client.js";
+import { createWebsiteCmsModule } from "../features/website-cms/di.js";
 
 const promptBuilder = new PromptBuilder();
 export const jwtService = new JwtService();
@@ -202,6 +203,13 @@ const organizationFeatureAccessModule = createOrganizationFeatureAccessModule({
   dataSource: AppDataSource,
 });
 
+const websiteCmsModule = createWebsiteCmsModule({
+  dataSource: AppDataSource,
+  organizationFeatureAccessRepository:
+    organizationFeatureAccessModule.organizationFeatureAccessRepository,
+  uploadFileUseCase: uploadModule.uploadFileUseCase,
+});
+
 const organizationInvitationModule = createOrganizationInvitationModule({
   dataSource: AppDataSource,
   organizationRepository,
@@ -224,6 +232,7 @@ const organizationModule = createOrganizationModule({
   organizationInvitationPermissionRepository:
     organizationInvitationModule.organizationInvitationPermissionRepository,
   organizationModelEntitlementService,
+  getPlatformConfigUseCase: platformConfigModule.getPlatformConfigUseCase,
 });
 
 const workspaceMemberModule = createWorkspaceMemberModule({
@@ -584,4 +593,5 @@ export {
   leadModule,
   aiVideoModule,
   quotationModule,
+  websiteCmsModule,
 };

@@ -64,6 +64,9 @@ export class UploadValidator {
     if (purpose === UploadPurpose.KNOWLEDGE_FILE && !projectId) {
       throw new Error("PROJECT_ID_REQUIRED");
     }
+    if (purpose === UploadPurpose.WEBSITE_MEDIA && !organizationId) {
+      throw new Error("ORGANIZATION_ID_REQUIRED");
+    }
   }
 
   async validateLink(sourceUrl) {

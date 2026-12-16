@@ -71,6 +71,15 @@ import { QuotationOrmEntity } from "../features/quotation/infrastructure/databas
 import { QuotationItemOrmEntity } from "../features/quotation/infrastructure/database/quotation-item.orm-entity.js";
 import { QuotationPaymentMilestoneOrmEntity } from "../features/quotation/infrastructure/database/quotation-payment-milestone.orm-entity.js";
 import { QuotationStatusHistoryOrmEntity } from "../features/quotation/infrastructure/database/quotation-status-history.orm-entity.js";
+import { WebsiteOrmEntity } from "../features/website-cms/infrastructure/database/website.orm-entity.js";
+import { WebsitePageOrmEntity } from "../features/website-cms/infrastructure/database/website-page.orm-entity.js";
+import { WebsiteSectionOrmEntity } from "../features/website-cms/infrastructure/database/website-section.orm-entity.js";
+import { WebsiteLanguageOrmEntity } from "../features/website-cms/infrastructure/database/website-language.orm-entity.js";
+import { WebsiteNavigationOrmEntity } from "../features/website-cms/infrastructure/database/website-navigation.orm-entity.js";
+import { WebsiteSeoOrmEntity } from "../features/website-cms/infrastructure/database/website-seo.orm-entity.js";
+import { WebsiteContentEntryOrmEntity } from "../features/website-cms/infrastructure/database/website-content-entry.orm-entity.js";
+import { WebsiteTemplateOrmEntity } from "../features/website-cms/infrastructure/database/website-template.orm-entity.js";
+import { WebsiteModuleOrmEntity } from "../features/website-cms/infrastructure/database/website-module.orm-entity.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -162,6 +171,15 @@ export const AppDataSource = new DataSource({
     QuotationItemOrmEntity,
     QuotationPaymentMilestoneOrmEntity,
     QuotationStatusHistoryOrmEntity,
+    WebsiteOrmEntity,
+    WebsitePageOrmEntity,
+    WebsiteSectionOrmEntity,
+    WebsiteLanguageOrmEntity,
+    WebsiteNavigationOrmEntity,
+    WebsiteSeoOrmEntity,
+    WebsiteContentEntryOrmEntity,
+    WebsiteTemplateOrmEntity,
+    WebsiteModuleOrmEntity,
   ],
 
   migrations: [path.join(__dirname, "migrations/*.js")],

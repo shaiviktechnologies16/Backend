@@ -139,7 +139,7 @@ export class QuotationService {
       keys.map((key, index) => [key, values[index]]),
     );
     const platformName =
-      config.PLATFORM_NAME && config.PLATFORM_NAME !== "AI Platform"
+      config.PLATFORM_NAME && config.PLATFORM_NAME !== "Admin Platform"
         ? config.PLATFORM_NAME
         : null;
 

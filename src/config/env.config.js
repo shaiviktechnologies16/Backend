@@ -53,7 +53,7 @@ const envConfig = {
   },
 
   platform: {
-    name: process.env.PLATFORM_NAME || "AI Platform",
+    name: process.env.PLATFORM_NAME || "Admin Platform",
   },
 
   email: {
