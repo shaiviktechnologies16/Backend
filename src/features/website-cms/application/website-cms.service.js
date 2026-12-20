@@ -113,6 +113,7 @@ export class WebsiteCmsService {
     this.seoRepository = dataSource.getRepository("WebsiteSeo");
     this.contentRepository = dataSource.getRepository("WebsiteContentEntry");
     this.templateRepository = dataSource.getRepository("WebsiteTemplate");
+    this.themeRepository = dataSource.getRepository("WebsiteTheme");
     this.moduleRepository = dataSource.getRepository("WebsiteModule");
     this.companyProfileRepository = dataSource.getRepository("CompanyProfile");
     this.organizationFeatureAccessRepository = organizationFeatureAccessRepository;
@@ -144,6 +145,73 @@ export class WebsiteCmsService {
 
   async listTemplates() {
     return this.templateRepository.find({ where: { status: "ACTIVE" }, order: { name: "ASC" } });
+  }
+
+  async listThemes(websiteId, organizationId) {
+    await this.assertEnabled(organizationId);
+    const website = await this.getWebsite(organizationId, websiteId);
+    const [themes, active, draft] = await Promise.all([
+      this.themeRepository.find({ where: { status: "ACTIVE" }, order: { name: "ASC" } }),
+      website.activeThemeId ? this.themeRepository.findOne({ where: { id: website.activeThemeId } }) : null,
+      website.draftThemeId ? this.themeRepository.findOne({ where: { id: website.draftThemeId } }) : null,
+    ]);
+    return { themes, activeTheme: active, draftTheme: draft };
+  }
+
+  async getTheme(organizationId, websiteId, themeKey) {
+    await this.assertEnabled(organizationId);
+    await this.getWebsite(organizationId, websiteId);
+    const theme = await this.themeRepository.findOne({ where: { key: String(themeKey || ""), status: "ACTIVE" } });
+    if (!theme) throw new AppError("This website theme is unavailable.", 404, "WEBSITE_THEME_NOT_FOUND");
+    return theme;
+  }
+
+  async selectDraftTheme(organizationId, websiteId, themeKey) {
+    await this.assertEnabled(organizationId);
+    const website = await this.getWebsite(organizationId, websiteId);
+    const theme = await this.themeRepository.findOne({ where: { key: String(themeKey || ""), status: "ACTIVE" } });
+    if (!theme) throw new AppError("This website theme is unavailable.", 404, "WEBSITE_THEME_NOT_FOUND");
+    website.draftThemeId = theme.id;
+    await this.websiteRepository.save(website);
+    const activeTheme = website.activeThemeId ? await this.themeRepository.findOne({ where: { id: website.activeThemeId } }) : null;
+    return { activeTheme, draftTheme: theme };
+  }
+
+  async platformListThemes() {
+    return this.themeRepository.find({ order: { name: "ASC" } });
+  }
+
+  async platformUpdateTheme(themeId, input) {
+    const theme = await this.themeRepository.findOne({ where: { id: themeId } });
+    if (!theme) throw new AppError("Website theme not found.", 404, "WEBSITE_THEME_NOT_FOUND");
+    if (theme.isDefault && input.status === "INACTIVE") throw new AppError("The default fallback theme must remain enabled.", 400, "WEBSITE_DEFAULT_THEME_REQUIRED");
+    Object.assign(theme, {
+      ...(input.status !== undefined ? { status: input.status === "ACTIVE" ? "ACTIVE" : "INACTIVE" } : {}),
+      ...(input.category !== undefined ? { category: String(input.category).slice(0, 80) } : {}),
+      ...(input.industry !== undefined ? { industry: String(input.industry).slice(0, 120) } : {}),
+      ...(input.thumbnailUrl !== undefined ? { thumbnailUrl: input.thumbnailUrl || null } : {}),
+      ...(input.previewUrl !== undefined ? { previewUrl: input.previewUrl || null } : {}),
+    });
+    return this.themeRepository.save(theme);
+  }
+
+  async resolvePublicTheme(themeId) {
+    const selected = themeId ? await this.themeRepository.findOne({ where: { id: themeId, status: "ACTIVE" } }) : null;
+    if (selected) return selected;
+    if (themeId) console.error(`[WebsiteTheme] Invalid active theme ${themeId}; using the original coded website.`);
+    return null;
+  }
+
+  async resolvePlatformOrganizationId(idOrSlug) {
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idOrSlug)) {
+      return idOrSlug;
+    }
+    const organization = await this.dataSource.getRepository("Organization").findOne({
+      select: { id: true },
+      where: { slug: idOrSlug },
+    });
+    if (!organization) throw new AppError("Organization not found.", 404, "ORGANIZATION_NOT_FOUND");
+    return organization.id;
   }
 
   async createTemplate(userId, input) {
@@ -469,7 +537,8 @@ export class WebsiteCmsService {
   }
 
   async platformReconcileWebsite(organizationId, websiteId, options = {}) {
-    const website = await this.getWebsite(organizationId, websiteId);
+    const resolvedOrganizationId = await this.resolvePlatformOrganizationId(organizationId);
+    const website = await this.getWebsite(resolvedOrganizationId, websiteId);
     return this.reconcileTemplate(website, options);
   }
 
@@ -532,7 +601,8 @@ export class WebsiteCmsService {
   }
 
   async platformList(organizationId) {
-    return this.websiteRepository.find({ where: { organizationId }, order: { createdAt: "DESC" } });
+    const resolvedOrganizationId = await this.resolvePlatformOrganizationId(organizationId);
+    return this.websiteRepository.find({ where: { organizationId: resolvedOrganizationId }, order: { createdAt: "DESC" } });
   }
 
   async platformListAll() {
@@ -679,7 +749,8 @@ export class WebsiteCmsService {
   }
 
   async platformCloneFrom(organizationId, userId, websiteId, sourceWebsiteId) {
-    const targetWebsite = await this.getWebsite(organizationId, websiteId);
+    const resolvedOrganizationId = await this.resolvePlatformOrganizationId(organizationId);
+    const targetWebsite = await this.getWebsite(resolvedOrganizationId, websiteId);
     const result = await this.cloneWebsiteData(sourceWebsiteId, targetWebsite, userId);
     return { website: targetWebsite, ...result };
   }
@@ -697,6 +768,8 @@ export class WebsiteCmsService {
       defaultLocale: input.defaultLocale || "en",
       supportedLocales: input.supportedLocales || [input.defaultLocale || "en"],
       developerMode: input.developerMode === true,
+      activeThemeId: null,
+      draftThemeId: null,
       createdBy: userId,
       updatedBy: userId,
     });
@@ -726,7 +799,7 @@ export class WebsiteCmsService {
       : [];
     return {
       ...website,
-      canRevert: Boolean(website.previousPublishedSnapshot?.entries?.length),
+      canRevert: Boolean(website.previousPublishedSnapshot && (website.previousPublishedSnapshot.entries?.length || website.previousPublishedSnapshot.pages?.length || website.previousPublishedSnapshot.sections?.length || website.previousPublishedSnapshot.activeThemeId)),
       template: reconciliation.template,
       reconciliation,
       pages: pages.map((page) => ({
@@ -786,7 +859,8 @@ export class WebsiteCmsService {
   }
 
   async platformRemove(organizationId, id) {
-    const website = await this.getWebsite(organizationId, id);
+    const resolvedOrganizationId = await this.resolvePlatformOrganizationId(organizationId);
+    const website = await this.getWebsite(resolvedOrganizationId, id);
     await this.websiteRepository.remove(website);
     return { id: website.id };
   }
@@ -811,13 +885,76 @@ export class WebsiteCmsService {
     return { id: page.id };
   }
 
-  async listContent(organizationId, websiteId, collection, search = "") {
-    await this.assertEnabled(organizationId);
-    const website = await this.getWebsite(organizationId, websiteId);
-    const entries = await this.contentRepository.find({
+  async resolveThemeScopeKey(website, mode = "draft") {
+    const themeId = mode === "active" ? website.activeThemeId : (website.draftThemeId || website.activeThemeId);
+    if (!themeId) return null;
+    const theme = await this.themeRepository.findOne({ where: { id: themeId } });
+    if (!theme || theme.key === "shaivik-current" || theme.key === "shaivik-original") return null;
+    return theme.key;
+  }
+
+  filterEntriesForTheme(entries, themeKey) {
+    const byCollection = new Map();
+    for (const entry of entries) {
+      if (!byCollection.has(entry.collection)) byCollection.set(entry.collection, []);
+      byCollection.get(entry.collection).push(entry);
+    }
+    const result = [];
+    for (const list of byCollection.values()) {
+      const themed = themeKey ? list.filter((item) => item.themeKey === themeKey) : [];
+      if (themed.length > 0) {
+        result.push(...themed);
+      } else {
+        result.push(...list.filter((item) => !item.themeKey));
+      }
+    }
+    return result;
+  }
+
+  async ensureThemeCollectionFork(website, collection, themeKey, userId) {
+    if (!themeKey) return new Map();
+    const allEntries = await this.contentRepository.find({
       where: { websiteId: website.id, collection },
       order: { sortOrder: "ASC", createdAt: "ASC" },
     });
+    const existingThemed = allEntries.filter((item) => item.themeKey === themeKey);
+    if (existingThemed.length > 0) return new Map();
+    const baseline = allEntries.filter((item) => !item.themeKey);
+    const idMap = new Map();
+    for (const src of baseline) {
+      const cloned = await this.contentRepository.save(this.contentRepository.create({
+        websiteId: website.id,
+        collection: src.collection,
+        themeKey,
+        name: src.name,
+        slug: src.slug,
+        content: src.content ? JSON.parse(JSON.stringify(src.content)) : {},
+        publishedName: src.publishedName,
+        publishedContent: src.publishedContent ? JSON.parse(JSON.stringify(src.publishedContent)) : null,
+        publishedVisible: src.publishedVisible,
+        hasUnpublishedChanges: src.hasUnpublishedChanges,
+        isSingleton: src.isSingleton,
+        status: src.status,
+        sortOrder: src.sortOrder,
+        visible: src.visible,
+        createdBy: userId || src.createdBy,
+        updatedBy: userId || src.updatedBy,
+        publishedAt: src.publishedAt,
+      }));
+      idMap.set(src.id, cloned);
+    }
+    return idMap;
+  }
+
+  async listContent(organizationId, websiteId, collection, search = "") {
+    await this.assertEnabled(organizationId);
+    const website = await this.getWebsite(organizationId, websiteId);
+    const themeKey = await this.resolveThemeScopeKey(website, "draft");
+    const rawEntries = await this.contentRepository.find({
+      where: { websiteId: website.id, collection },
+      order: { sortOrder: "ASC", createdAt: "ASC" },
+    });
+    const entries = this.filterEntriesForTheme(rawEntries, themeKey);
     const normalizedSearch = String(search || "").trim().toLowerCase();
     return normalizedSearch
       ? entries.filter((entry) => `${entry.name} ${entry.slug}`.toLowerCase().includes(normalizedSearch))
@@ -827,6 +964,8 @@ export class WebsiteCmsService {
   async createContent(organizationId, userId, websiteId, collection, input) {
     await this.assertEnabled(organizationId);
     const website = await this.getWebsite(organizationId, websiteId);
+    const themeKey = await this.resolveThemeScopeKey(website, "draft");
+    await this.ensureThemeCollectionFork(website, collection, themeKey, userId);
     const mod = await this.moduleRepository.findOne({ where: { websiteId: website.id, moduleKey: collection } });
     const isSingleton = mod?.kind === "SINGLETON";
     const derivedName = derivePrimaryLabel(mod, input, website.defaultLocale || "en");
@@ -835,7 +974,10 @@ export class WebsiteCmsService {
     await this.validateModuleContent(website.id, collection, input.content, { name: derivedName, slug }, website.defaultLocale || "en");
 
     if (isSingleton) {
-      const existingSingleton = await this.contentRepository.findOne({ where: { websiteId: website.id, collection } });
+      const existingCandidates = await this.contentRepository.find({ where: { websiteId: website.id, collection } });
+      const existingSingleton = (themeKey
+        ? existingCandidates.find((item) => item.themeKey === themeKey)
+        : existingCandidates.find((item) => !item.themeKey)) || null;
       if (existingSingleton) {
         return this.updateContent(organizationId, userId, website.id, existingSingleton.id, {
           name: derivedName,
@@ -849,6 +991,7 @@ export class WebsiteCmsService {
     return this.contentRepository.save(this.contentRepository.create({
       websiteId: website.id,
       collection,
+      themeKey,
       name: derivedName,
       slug,
       content: input.content || {},
@@ -868,8 +1011,15 @@ export class WebsiteCmsService {
   async updateContent(organizationId, userId, websiteId, entryId, input) {
     await this.assertEnabled(organizationId);
     const website = await this.getWebsite(organizationId, websiteId);
-    const entry = await this.contentRepository.findOne({ where: { id: entryId, websiteId: website.id } });
+    let entry = await this.contentRepository.findOne({ where: { id: entryId, websiteId: website.id } });
     if (!entry) throw new AppError("Website content entry not found.", 404, "WEBSITE_CONTENT_NOT_FOUND");
+    const themeKey = await this.resolveThemeScopeKey(website, "draft");
+    if (themeKey && !entry.themeKey) {
+      const forked = await this.ensureThemeCollectionFork(website, entry.collection, themeKey, userId);
+      if (forked.has(entry.id)) {
+        entry = forked.get(entry.id);
+      }
+    }
     const mod = await this.moduleRepository.findOne({ where: { websiteId: website.id, moduleKey: entry.collection } });
     const nextContent = input.content !== undefined ? input.content : entry.content;
     const nextName = input.name !== undefined
@@ -907,8 +1057,15 @@ export class WebsiteCmsService {
   async removeContent(organizationId, websiteId, entryId) {
     await this.assertEnabled(organizationId);
     const website = await this.getWebsite(organizationId, websiteId);
-    const entry = await this.contentRepository.findOne({ where: { id: entryId, websiteId: website.id } });
+    let entry = await this.contentRepository.findOne({ where: { id: entryId, websiteId: website.id } });
     if (!entry) throw new AppError("Website content entry not found.", 404, "WEBSITE_CONTENT_NOT_FOUND");
+    const themeKey = await this.resolveThemeScopeKey(website, "draft");
+    if (themeKey && !entry.themeKey) {
+      const forked = await this.ensureThemeCollectionFork(website, entry.collection, themeKey, entry.createdBy);
+      if (forked.has(entry.id)) {
+        entry = forked.get(entry.id);
+      }
+    }
     await this.contentRepository.remove(entry);
     return { id: entry.id };
   }
@@ -961,14 +1118,16 @@ export class WebsiteCmsService {
   async publish(organizationId, userId, websiteId) {
     await this.assertEnabled(organizationId);
     const website = await this.getWebsite(organizationId, websiteId);
+    const draftTheme = website.draftThemeId ? await this.themeRepository.findOne({ where: { id: website.draftThemeId, status: "ACTIVE" } }) : null;
     await this.dataSource.transaction(async (manager) => {
       const now = new Date();
       const entries = await manager.find("WebsiteContentEntry", { where: { websiteId: website.id } });
+      const pagesBeforePublish = await manager.find("WebsitePage", { where: { websiteId: website.id } });
+      const sectionsBeforePublish = pagesBeforePublish.length ? await manager.find("WebsiteSection", { where: pagesBeforePublish.map((page) => ({ pageId: page.id })) }) : [];
       let previousPublishedSnapshot = website.previousPublishedSnapshot || null;
       if (website.status === "PUBLISHED") {
         const previouslyPublishedEntries = entries.filter((entry) => entry.status === "PUBLISHED");
-        if (previouslyPublishedEntries.length > 0) {
-          previousPublishedSnapshot = {
+        previousPublishedSnapshot = {
             publishedAt: website.lastPublishedAt || now.toISOString(),
             entries: previouslyPublishedEntries.map((entry) => ({
               id: entry.id,
@@ -978,14 +1137,20 @@ export class WebsiteCmsService {
               content: entry.publishedContent ?? entry.content,
               visible: entry.publishedVisible ?? entry.visible,
               sortOrder: entry.sortOrder,
+              isSingleton: entry.isSingleton,
+              createdBy: entry.createdBy,
+              publishedAt: entry.publishedAt,
             })),
+            pages: pagesBeforePublish.filter((page) => page.status === "PUBLISHED").map((page) => ({ id: page.id, slug: page.slug, title: page.title, description: page.description, status: page.status, sortOrder: page.sortOrder, createdBy: page.createdBy, publishedAt: page.publishedAt })),
+            sections: sectionsBeforePublish.filter((section) => section.status === "PUBLISHED").map((section) => ({ id: section.id, pageId: section.pageId, sectionKey: section.sectionKey, type: section.type, content: section.content, status: section.status, sortOrder: section.sortOrder, createdBy: section.createdBy, publishedAt: section.publishedAt })),
+            activeThemeId: website.activeThemeId,
           };
-        }
       }
       await manager.update("Website", website.id, {
         status: "PUBLISHED",
         lastPublishedAt: now,
         previousPublishedSnapshot,
+        activeThemeId: draftTheme?.id || null,
         updatedBy: userId,
       });
       const pages = await manager.find("WebsitePage", { where: { websiteId: website.id } });
@@ -1012,11 +1177,13 @@ export class WebsiteCmsService {
     await this.assertEnabled(organizationId);
     const website = await this.getWebsite(organizationId, websiteId);
     const snapshot = website.previousPublishedSnapshot;
-    if (!snapshot || !Array.isArray(snapshot.entries) || snapshot.entries.length === 0) {
+    if (!snapshot || (!Array.isArray(snapshot.entries) && !snapshot.activeThemeId)) {
       throw new AppError("No previous published version is available to revert to.", 400, "WEBSITE_NO_PREVIOUS_PUBLISH");
     }
+    const restoredTheme = snapshot.activeThemeId ? await this.themeRepository.findOne({ where: { id: snapshot.activeThemeId, status: "ACTIVE" } }) : null;
+    if (snapshot.activeThemeId && !restoredTheme) throw new AppError("The previous published theme is no longer available.", 409, "WEBSITE_PREVIOUS_THEME_UNAVAILABLE");
     await this.dataSource.transaction(async (manager) => {
-      const snapshotById = new Map(snapshot.entries.map((item) => [item.id, item]));
+      const snapshotById = new Map((snapshot.entries || []).map((item) => [item.id, item]));
       const currentEntries = await manager.find("WebsiteContentEntry", { where: { websiteId: website.id } });
       for (const entry of currentEntries) {
         const prev = snapshotById.get(entry.id);
@@ -1044,9 +1211,51 @@ export class WebsiteCmsService {
           });
         }
       }
+      const currentEntryIds = new Set(currentEntries.map((entry) => entry.id));
+      for (const previous of snapshot.entries || []) {
+        if (currentEntryIds.has(previous.id)) continue;
+        await manager.save("WebsiteContentEntry", {
+          id: previous.id, websiteId: website.id, collection: previous.collection,
+          name: previous.name, slug: previous.slug, content: previous.content,
+          publishedName: previous.name, publishedContent: previous.content,
+          visible: previous.visible, publishedVisible: previous.visible,
+          sortOrder: previous.sortOrder || 0, isSingleton: Boolean(previous.isSingleton),
+          status: "PUBLISHED", hasUnpublishedChanges: false, createdBy: previous.createdBy || userId,
+          updatedBy: userId, publishedAt: previous.publishedAt || new Date(),
+        });
+      }
+      const snapshotPages = new Map((snapshot.pages || []).map((page) => [page.id, page]));
+      const currentPages = await manager.find("WebsitePage", { where: { websiteId: website.id } });
+      for (const page of currentPages) {
+        const previous = snapshotPages.get(page.id);
+        await manager.update("WebsitePage", page.id, previous
+          ? { slug: previous.slug, title: previous.title, description: previous.description, status: previous.status, sortOrder: previous.sortOrder, updatedBy: userId }
+          : { status: "DRAFT", updatedBy: userId });
+      }
+      const currentPageIds = new Set(currentPages.map((page) => page.id));
+      for (const previous of snapshot.pages || []) {
+        if (currentPageIds.has(previous.id)) continue;
+        await manager.save("WebsitePage", { ...previous, websiteId: website.id, createdBy: previous.createdBy || userId, updatedBy: userId, publishedAt: previous.publishedAt || new Date() });
+      }
+      const snapshotSections = new Map((snapshot.sections || []).map((section) => [section.id, section]));
+      const allPageIds = [...new Set([...currentPages.map((page) => page.id), ...(snapshot.pages || []).map((page) => page.id)])];
+      const currentSections = allPageIds.length ? await manager.find("WebsiteSection", { where: allPageIds.map((pageId) => ({ pageId })) }) : [];
+      for (const section of currentSections) {
+        const previous = snapshotSections.get(section.id);
+        await manager.update("WebsiteSection", section.id, previous
+          ? { sectionKey: previous.sectionKey, type: previous.type, content: previous.content, status: previous.status, sortOrder: previous.sortOrder, updatedBy: userId }
+          : { status: "DRAFT", updatedBy: userId });
+      }
+      const currentSectionIds = new Set(currentSections.map((section) => section.id));
+      for (const previous of snapshot.sections || []) {
+        if (currentSectionIds.has(previous.id)) continue;
+        await manager.save("WebsiteSection", { ...previous, createdBy: previous.createdBy || userId, updatedBy: userId, publishedAt: previous.publishedAt || new Date() });
+      }
       await manager.update("Website", website.id, {
         previousPublishedSnapshot: null,
         lastPublishedAt: snapshot.publishedAt ? new Date(snapshot.publishedAt) : website.lastPublishedAt,
+        activeThemeId: restoredTheme?.id || null,
+        draftThemeId: restoredTheme?.id || null,
         updatedBy: userId,
       });
     });
@@ -1054,9 +1263,8 @@ export class WebsiteCmsService {
   }
 
   async publicBootstrap(slug, locale = "en") {
-    const website = await this.websiteRepository.findOne({ where: { slug, status: "PUBLISHED" } });
-    if (!website) throw new AppError("Website not found.", 404, "WEBSITE_NOT_FOUND");
-    const [pages, languages, navigation, seo, contentEntries, companyProfile, modules] = await Promise.all([
+    const website = await this.getPublishedWebsite(slug);
+    const [pages, languages, navigation, seo, contentEntries, companyProfile, modules, activeTheme] = await Promise.all([
       this.pageRepository.find({ where: { websiteId: website.id, status: "PUBLISHED" }, order: { sortOrder: "ASC" } }),
       this.languageRepository.find({ where: { websiteId: website.id, enabled: true }, order: { sortOrder: "ASC" } }),
       this.navigationRepository.find({ where: { websiteId: website.id, enabled: true }, order: { location: "ASC", sortOrder: "ASC" } }),
@@ -1064,17 +1272,33 @@ export class WebsiteCmsService {
       this.contentRepository.find({ where: { websiteId: website.id, status: "PUBLISHED", visible: true }, order: { collection: "ASC", sortOrder: "ASC" } }),
       this.companyProfileRepository.findOne({ where: { organizationId: website.organizationId } }),
       this.moduleRepository.find({ where: { websiteId: website.id, enabled: true }, order: { sortOrder: "ASC", name: "ASC" } }),
+      this.resolvePublicTheme(website.activeThemeId),
     ]);
     const enabledModuleKeys = new Set(modules.map((mod) => mod.moduleKey));
+    const activeThemeKey = activeTheme && activeTheme.key !== "shaivik-current" && activeTheme.key !== "shaivik-original" ? activeTheme.key : null;
+    const themedEntries = this.filterEntriesForTheme(contentEntries, activeThemeKey);
     const filteredEntries = (modules.length
-      ? contentEntries.filter((entry) => enabledModuleKeys.has(entry.collection))
-      : contentEntries
+      ? themedEntries.filter((entry) => enabledModuleKeys.has(entry.collection))
+      : themedEntries
     ).filter((entry) => (entry.publishedVisible ?? entry.visible) === true);
     const pageIds = pages.map((page) => page.id);
     const sections = pageIds.length ? await this.sectionRepository.find({ where: pageIds.map((pageId) => ({ pageId, status: "PUBLISHED" })), order: { sortOrder: "ASC" } }) : [];
+    const publicTheme = activeTheme ? {
+      key: activeTheme.key,
+      name: activeTheme.name,
+      version: activeTheme.version,
+      rendererType: activeTheme.rendererType,
+      rendererKey: activeTheme.rendererKey,
+      previewUrl: activeTheme.previewUrl,
+      manifest: activeTheme.manifest,
+      designTokens: activeTheme.designTokens,
+    } : { key: "shaivik-original", name: "Original website", version: "1.0.0", rendererType: "internal", rendererKey: "original-code" };
+    const publicSite = { name: website.name, slug: website.slug, domain: website.domain, defaultLocale: website.defaultLocale };
     return {
-      website: { name: website.name, slug: website.slug, domain: website.domain, defaultLocale: website.defaultLocale },
-      company: companyProfile ? { companyName: companyProfile.companyName, logo: companyProfile.logo, coverImage: companyProfile.coverImage, tagline: companyProfile.tagline, description: companyProfile.description, email: companyProfile.email, phone: companyProfile.phone, street: companyProfile.street, area: companyProfile.area, city: companyProfile.city, state: companyProfile.state, country: companyProfile.country, postalCode: companyProfile.postalCode, socialLinks: { linkedin: companyProfile.linkedin, twitter: companyProfile.twitter, instagram: companyProfile.instagram, facebook: companyProfile.facebook, youtube: companyProfile.youtube } } : null,
+      site: publicSite,
+      theme: publicTheme,
+      website: { ...publicSite, theme: publicTheme },
+      company: companyProfile ? { companyName: companyProfile.companyName, logo: companyProfile.logo, coverImage: companyProfile.coverImage, tagline: companyProfile.tagline, description: companyProfile.description, email: companyProfile.email, phone: companyProfile.phone, street: companyProfile.street, area: companyProfile.area, city: companyProfile.city, state: companyProfile.state, country: companyProfile.country, postalCode: companyProfile.postalCode, primaryColor: companyProfile.primaryColor, secondaryColor: companyProfile.secondaryColor, accentColor: companyProfile.accentColor, socialLinks: { linkedin: companyProfile.linkedin, twitter: companyProfile.twitter, instagram: companyProfile.instagram, facebook: companyProfile.facebook, youtube: companyProfile.youtube } } : null,
       locale,
       languages,
       modules: modules.map((mod) => ({ slug: mod.moduleKey, name: mod.name, kind: mod.kind })),
@@ -1090,8 +1314,14 @@ export class WebsiteCmsService {
     };
   }
 
-  async getPublishedWebsite(slug) {
-    const website = await this.websiteRepository.findOne({ where: { slug, status: "PUBLISHED" } });
+  async getPublishedWebsite(identifier) {
+    const value = String(identifier || "").trim();
+    const domain = value.replace(/^https?:\/\//i, "").replace(/\/$/, "").split("/")[0].toLowerCase();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+    const where = isUuid
+      ? [{ id: value, status: "PUBLISHED" }]
+      : [{ slug: value, status: "PUBLISHED" }, { domain, status: "PUBLISHED" }];
+    const website = await this.websiteRepository.findOne({ where });
     if (!website) throw new AppError("Website not found.", 404, "WEBSITE_NOT_FOUND");
     return website;
   }
@@ -1116,7 +1346,9 @@ export class WebsiteCmsService {
   async publicContentDetail(slug, collection, entrySlug, locale = "en") {
     const website = await this.getPublishedWebsite(slug);
     const mod = await this.getEnabledPublicModule(website.id, collection);
-    const entry = await this.contentRepository.findOne({ where: { websiteId: website.id, collection, slug: entrySlug, status: "PUBLISHED" } });
+    const activeThemeKey = await this.resolveThemeScopeKey(website, "active");
+    const candidates = await this.contentRepository.find({ where: { websiteId: website.id, collection, slug: entrySlug, status: "PUBLISHED" } });
+    const entry = this.filterEntriesForTheme(candidates, activeThemeKey)[0];
     if (!entry || (entry.publishedVisible ?? entry.visible) !== true) throw new AppError("Published website content not found.", 404, "WEBSITE_CONTENT_NOT_FOUND");
     const pubName = entry.publishedName ?? entry.name;
     const pubContent = entry.publishedContent ?? entry.content;
@@ -1132,11 +1364,12 @@ export class WebsiteCmsService {
   async publicContent(slug, collection, search = "", locale = "en", options = {}) {
     const website = await this.getPublishedWebsite(slug);
     const mod = await this.getEnabledPublicModule(website.id, collection);
+    const activeThemeKey = await this.resolveThemeScopeKey(website, "active");
     const rawEntries = await this.contentRepository.find({
       where: { websiteId: website.id, collection, status: "PUBLISHED" },
       order: { sortOrder: "ASC", createdAt: "ASC" },
     });
-    const entries = rawEntries.filter((entry) => (entry.publishedVisible ?? entry.visible) === true);
+    const entries = this.filterEntriesForTheme(rawEntries, activeThemeKey).filter((entry) => (entry.publishedVisible ?? entry.visible) === true);
     const query = String(search || "").trim().toLowerCase();
     const filters = options.filters && typeof options.filters === "object" ? options.filters : {};
     const filterEntries = Object.entries(filters).filter(([, val]) => val !== undefined && val !== null && String(val).trim() !== "");

@@ -70,6 +70,7 @@ import { BudgetCapGuardService } from "../features/usage/application/services/bu
 import { GetTokenUsageAnalyticsUseCase } from "../features/usage/application/use-cases/get-token-usage-analytics.usecase.js";
 import { DailyConversationClosureService } from "../features/conversation/service/daily-conversation-closure.service.js";
 import { DailyClosureScheduler } from "../infrastructure/scheduler/daily-closure.scheduler.js";
+import { OrganizationBackupScheduler } from "../infrastructure/scheduler/organization-backup.scheduler.js";
 import { createQuotationModule } from "../features/quotation/di.js";
 import { redisClient } from "../infrastructure/redis/redis.client.js";
 import { createWebsiteCmsModule } from "../features/website-cms/di.js";
@@ -372,6 +373,8 @@ const profileModule = createProfileModule({
   rbacRepository,
   uploadRepository: uploadModule.uploadRepository,
   uploadFileUseCase: uploadModule.uploadFileUseCase,
+  storageProvider: uploadModule.storageProvider,
+  localStorageProvider: uploadModule.localStorageProvider,
 });
 
 const adminAuthModule = createAdminAuthModule({
@@ -548,6 +551,10 @@ export const dailyConversationClosureService =
 
 export const dailyClosureScheduler = new DailyClosureScheduler({
   dailyConversationClosureService,
+});
+
+export const organizationBackupScheduler = new OrganizationBackupScheduler({
+  organizationBackupService: workspaceSettingsModule.organizationBackupService,
 });
 
 export {

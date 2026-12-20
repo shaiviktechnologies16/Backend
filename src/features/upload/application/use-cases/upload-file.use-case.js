@@ -1,5 +1,27 @@
 import { Upload } from "../../domain/entities/upload.entity.js";
 import { UploadStatus } from "../../domain/constants/upload-status.js";
+import path from "path";
+
+const imageExtensionForMimeType = (mimeType) =>
+  ({
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+    "image/svg+xml": ".svg",
+    "image/avif": ".avif",
+    "image/bmp": ".bmp",
+    "image/tiff": ".tif",
+    "image/x-icon": ".ico",
+  })[mimeType] || ".img";
+
+export const createSerializedImageName = (serial, originalName, mimeType) => {
+  const suppliedExtension = path.extname(originalName || "").toLowerCase();
+  const extension = /^\.[a-z0-9]{1,10}$/.test(suppliedExtension)
+    ? suppliedExtension
+    : imageExtensionForMimeType(mimeType);
+  return `${serial}${extension}`;
+};
 
 export class UploadFileUseCase {
   constructor({ uploadRepository, storageProvider, uploadValidator }) {
@@ -26,7 +48,6 @@ export class UploadFileUseCase {
     });
 
     console.log("UPLOAD FILE DEBUG:", {
-      originalName: file?.originalname,
       mimeType: file?.mimetype,
       size: file?.size,
     });
@@ -34,10 +55,18 @@ export class UploadFileUseCase {
     this.uploadValidator.validateFile(file);
     console.log("[VideoUpload] after upload validation");
 
+    const originalName = file.mimetype?.startsWith("image/")
+      ? createSerializedImageName(
+          await this.uploadRepository.nextImageSerial(),
+          file.originalname,
+          file.mimetype,
+        )
+      : file.originalname;
+
     console.log("[VideoUpload] before storage upload");
     const storedFile = await this.storageProvider.upload({
       buffer: file.buffer,
-      originalName: file.originalname,
+      originalName,
       mimeType: file.mimetype,
       size: file.size,
       purpose,
@@ -52,7 +81,7 @@ export class UploadFileUseCase {
       uploadedBy: userId,
       organizationId,
       projectId,
-      originalName: file.originalname,
+      originalName,
       mimeType: file.mimetype,
       size: file.size,
       storageProvider: storedFile.provider,

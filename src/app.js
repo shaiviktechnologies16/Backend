@@ -36,6 +36,8 @@ import { createOrganizationModelAccessRoutes } from "./features/platform/organiz
 import createKnowledgeSourceRoutes from "./features/knowledge/presentation/routes/knowledge-source.routes.js";
 import createUploadRoutes from "./features/upload/presentation/routes/upload.routes.js";
 import createPlatformUploadRoutes from "./features/upload/presentation/routes/platform-upload.routes.js";
+import createPlatformStorageRoutes from "./features/upload/presentation/routes/platform-storage.routes.js";
+import { PlatformStorageController } from "./features/upload/presentation/controllers/platform-storage.controller.js";
 import createAgentToolRoutes from "./features/agent-tool/presentation/routes/agent-tool.routes.js";
 import createProjectMemberRoutes from "./features/project-member/presentation/routes/project-member.routes.js";
 import { createWorkspaceApiKeyRoutes } from "./features/workspace/api-keys/presentation/routes/workspace-api-key.routes.js";
@@ -43,6 +45,9 @@ import { createPlatformApiKeyRoutes } from "./features/platform/api-keys/present
 import { createPlatformConfigRoutes } from "./features/platform/config/presentation/routes/platform-config.routes.js";
 import createPublicConfigRoutes from "./features/public-config/presentation/routes/public-config.routes.js";
 import { PublicConfigController } from "./features/public-config/presentation/controllers/public-config.controller.js";
+import { locationCatalogService } from "./features/location/location-catalog.service.js";
+import { LocationController } from "./features/location/location.controller.js";
+import { createLocationRoutes } from "./features/location/location.routes.js";
 import createPlatformBrandingRoutes from "./features/platform/branding/presentation/routes/platform-branding.routes.js";
 import createWorkspaceBrandingRoutes from "./features/workspace/branding/presentation/routes/workspace-branding.routes.js";
 import createRbacRoutes from "./features/rbac/presentation/routes/rbac.routes.js";
@@ -67,7 +72,12 @@ import { createPublicTTSRoutes } from "./features/tts/routes/public-tts.routes.j
 import { createOrganizationEnquiriesRoutes } from "./features/lead/presentation/routes/organization-enquiries.routes.js";
 import createAiVideoRoutes from "./features/ai-video/presentation/routes/ai-video.routes.js";
 import { createQuotationRoutes } from "./features/quotation/presentation/routes/quotation.routes.js";
-import { createWebsiteCmsRoutes, createPublicWebsiteRoutes, createPlatformWebsiteRoutes } from "./features/website-cms/presentation/website-cms.routes.js";
+import {
+  createWebsiteCmsRoutes,
+  createPublicWebsiteRoutes,
+  createPublicSiteRoutes,
+  createPlatformWebsiteRoutes,
+} from "./features/website-cms/presentation/website-cms.routes.js";
 import {
   userRepository,
   jwtService,
@@ -137,8 +147,9 @@ const publicAnalyticsRateLimit = createPublicRateLimit({
   maxAttempts: 120,
   windowSeconds: 60,
 });
-const evolutionWebhookAuthMiddleware =
-  createEvolutionWebhookAuthMiddleware(envConfig.evolution.webhookSecret);
+const evolutionWebhookAuthMiddleware = createEvolutionWebhookAuthMiddleware(
+  envConfig.evolution.webhookSecret,
+);
 const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
 if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0) {
   throw new Error("TRUST_PROXY_HOPS must be a non-negative integer.");
@@ -206,38 +217,48 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const publicUploadsStatic = express.static(path.join(__dirname, "../uploads"));
-app.use("/uploads", (req, res, next) => {
-  let requestPath;
-  try {
-    requestPath = req.path || "";
-    // Decode repeatedly so encoded separators and traversal cannot bypass the
-    // private directory check before express.static normalizes the path.
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const decodedPath = decodeURIComponent(requestPath);
-      if (decodedPath === requestPath) break;
-      requestPath = decodedPath;
+app.use(
+  "/uploads",
+  (req, res, next) => {
+    let requestPath;
+    try {
+      requestPath = req.path || "";
+      // Decode repeatedly so encoded separators and traversal cannot bypass the
+      // private directory check before express.static normalizes the path.
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const decodedPath = decodeURIComponent(requestPath);
+        if (decodedPath === requestPath) break;
+        requestPath = decodedPath;
+      }
+      if (/%[0-9a-f]{2}/i.test(requestPath)) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Invalid upload path." });
+      }
+    } catch {
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid upload path." });
     }
-    if (/%[0-9a-f]{2}/i.test(requestPath)) {
-      return res.status(400).json({ success: false, message: "Invalid upload path." });
+
+    const normalizedPath = path.posix.normalize(
+      `/${requestPath.replace(/\\/g, "/")}`,
+    );
+    const pathSegments = normalizedPath.split("/").filter(Boolean);
+    const isPrivateUploadPath = pathSegments.some((segment) =>
+      ["INVOICES", "KNOWLEDGE_FILE"].includes(segment.toUpperCase()),
+    );
+    if (isPrivateUploadPath) {
+      return res.status(404).json({
+        success: false,
+        message: "The requested file was not found.",
+      });
     }
-  } catch {
-    return res.status(400).json({ success: false, message: "Invalid upload path." });
-  }
 
-  const normalizedPath = path.posix.normalize(`/${requestPath.replace(/\\/g, "/")}`);
-  const pathSegments = normalizedPath.split("/").filter(Boolean);
-  const isPrivateUploadPath = pathSegments.some((segment) =>
-    ["INVOICES", "KNOWLEDGE_FILE"].includes(segment.toUpperCase()),
-  );
-  if (isPrivateUploadPath) {
-    return res.status(404).json({
-      success: false,
-      message: "The requested file was not found.",
-    });
-  }
-
-  return next();
-}, publicUploadsStatic);
+    return next();
+  },
+  publicUploadsStatic,
+);
 
 // Preserve the exact bytes Razorpay signs. Parsing or sanitizing this payload
 // before signature verification invalidates its HMAC.
@@ -262,7 +283,9 @@ app.use((req, res, next) => {
   return express.json()(req, res, next);
 });
 app.use((req, res, next) => {
-  if ((req.originalUrl || req.url || "").startsWith("/api/v1/payments/webhook")) {
+  if (
+    (req.originalUrl || req.url || "").startsWith("/api/v1/payments/webhook")
+  ) {
     return next();
   }
   return sanitizeRequestBodyMiddleware(req, res, next);
@@ -313,9 +336,7 @@ app.get("/health", async (req, res) => {
   }
   const redisRequired = process.env.NODE_ENV === "production";
   const healthy =
-    pool.initialized &&
-    databaseConnected &&
-    (!redisRequired || redisConnected);
+    pool.initialized && databaseConnected && (!redisRequired || redisConnected);
   return res.status(healthy ? 200 : 503).json({
     success: healthy,
     status: healthy ? "healthy" : "unavailable",
@@ -360,6 +381,11 @@ app.use(
 );
 
 app.use(
+  "/api/v1/locations",
+  createLocationRoutes(new LocationController(locationCatalogService)),
+);
+
+app.use(
   "/api/v1/public/enquiries",
   createPublicEnquiryRoutes({
     publicEnquiryController: leadModule.publicEnquiryController,
@@ -400,7 +426,8 @@ app.use(
   "/api/v1/platform/plans",
   createPlanRoutes({
     planController: planModule.planController,
-    organizationMiddleware: contextModule.middlewares.workspaceContextMiddleware,
+    organizationMiddleware:
+      contextModule.middlewares.workspaceContextMiddleware,
     middleware: [
       authMiddleware,
       requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
@@ -468,17 +495,50 @@ app.use(
   createOrganizationFeatureAccessRoutes({
     organizationFeatureAccessController:
       organizationFeatureAccessModule.organizationFeatureAccessController,
-    readMiddleware: [
-      authMiddleware,
-      requireOrganizationFeaturePlatformRole,
-      requireOrganizationViewPermission,
-    ],
+    readMiddleware: [authMiddleware, requireOrganizationFeaturePlatformRole],
     updateMiddleware: [
       authMiddleware,
       requireOrganizationFeaturePlatformRole,
       requireOrganizationUpdatePermission,
     ],
   }),
+);
+
+app.get(
+  "/api/v1/platform/organizations/:organizationId/data-export",
+  authMiddleware,
+  requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+    PlatformRole.PLATFORM_ADMIN,
+  ]),
+  workspaceSettingsModule.workspaceSettingsController
+    .exportPlatformOrganizationData,
+);
+
+app.get(
+  "/api/v1/platform/organizations/:organizationId/backups",
+  authMiddleware,
+  requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+    PlatformRole.PLATFORM_ADMIN,
+  ]),
+  workspaceSettingsModule.workspaceSettingsController
+    .platformGetBackupManagement,
+);
+app.put(
+  "/api/v1/platform/organizations/:organizationId/backups/schedule",
+  authMiddleware,
+  requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+    PlatformRole.PLATFORM_ADMIN,
+  ]),
+  workspaceSettingsModule.workspaceSettingsController
+    .platformUpdateBackupSchedule,
+);
+app.get(
+  "/api/v1/platform/organizations/:organizationId/backups/:backupId/download",
+  authMiddleware,
+  requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+    PlatformRole.PLATFORM_ADMIN,
+  ]),
+  workspaceSettingsModule.workspaceSettingsController.downloadStoredBackup,
 );
 
 app.use(
@@ -535,6 +595,25 @@ app.use(
 );
 
 app.use(
+  "/api/v1/platform/storage",
+  createPlatformStorageRoutes({
+    controller: new PlatformStorageController({
+      uploadRepository: uploadModule.uploadRepository,
+      storageProvider: uploadModule.storageProvider,
+      localStorageProvider: uploadModule.localStorageProvider,
+      uploadFileUseCase: uploadModule.uploadFileUseCase,
+      organizationRepository: organizationModule.organizationRepository,
+    }),
+    middleware: [
+      authMiddleware,
+      requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+        PlatformRole.PLATFORM_ADMIN,
+      ]),
+    ],
+  }),
+);
+
+app.use(
   "/api/v1/tts",
   createTTSRoutes({
     controller: ttsModule.controller,
@@ -567,8 +646,10 @@ app.use(
     workspaceMiddleware: contextModule.middlewares.workspaceContextMiddleware,
     permissions: {
       getUserPermissionsUseCase: adminModule.getUserPermissionsUseCase,
-      workspaceMemberPermissionRepository: contextModule.workspaceMemberPermissionRepository,
-      organizationMemberRepository: organizationMemberModule.organizationMemberRepository,
+      workspaceMemberPermissionRepository:
+        contextModule.workspaceMemberPermissionRepository,
+      organizationMemberRepository:
+        organizationMemberModule.organizationMemberRepository,
       rbacRepository,
     },
   }),
@@ -577,6 +658,11 @@ app.use(
 app.use(
   "/api/v1/public/websites",
   createPublicWebsiteRoutes({ controller: websiteCmsModule.controller }),
+);
+
+app.use(
+  "/api/v1/public/sites",
+  createPublicSiteRoutes({ controller: websiteCmsModule.controller }),
 );
 
 app.use(
@@ -621,7 +707,10 @@ const captchaMiddleware = createCaptchaMiddleware({
   getPlatformConfigUseCase: platformConfigModule.getPlatformConfigUseCase,
 });
 
-const configuredAuthRoutes = createAuthRoutes({ captchaMiddleware });
+const configuredAuthRoutes = createAuthRoutes({
+  captchaMiddleware,
+  getPlatformConfigUseCase: platformConfigModule.getPlatformConfigUseCase,
+});
 app.use("/api/auth", configuredAuthRoutes);
 app.use("/api/v1/auth", configuredAuthRoutes);
 
@@ -766,24 +855,21 @@ app.use(
 
 app.use(
   "/api/v1/organizations",
-  createOrganizationRoutes(
-    organizationModule.organizationController,
-    {
-      platformManageMiddleware: [
-        authMiddleware,
-        requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
-          PlatformRole.PLATFORM_ADMIN,
-          PlatformRole.PLATFORM_MANAGER,
-        ]),
-      ],
-      platformAdminMiddleware: [
-        authMiddleware,
-        requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
-          PlatformRole.PLATFORM_ADMIN,
-        ]),
-      ],
-    },
-  ),
+  createOrganizationRoutes(organizationModule.organizationController, {
+    platformManageMiddleware: [
+      authMiddleware,
+      requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+        PlatformRole.PLATFORM_ADMIN,
+        PlatformRole.PLATFORM_MANAGER,
+      ]),
+    ],
+    platformAdminMiddleware: [
+      authMiddleware,
+      requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+        PlatformRole.PLATFORM_ADMIN,
+      ]),
+    ],
+  }),
 );
 
 app.use(
@@ -916,7 +1002,8 @@ app.use(
     videoSceneController: aiVideoModule.videoSceneController,
     aiDirectorController: aiVideoModule.aiDirectorController,
     authMiddleware,
-    workspaceContextMiddleware: contextModule.middlewares.workspaceContextMiddleware,
+    workspaceContextMiddleware:
+      contextModule.middlewares.workspaceContextMiddleware,
     viewPermissionMiddleware: requireOrganizationViewPermission,
     updatePermissionMiddleware: requireOrganizationUpdatePermission,
   }),

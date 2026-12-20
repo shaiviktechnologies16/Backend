@@ -14,4 +14,8 @@ export class UploadRepository {
   async findByPurpose() {
     throw new Error("UploadRepository.findByPurpose() must be implemented.");
   }
+
+  async nextImageSerial() {
+    throw new Error("UploadRepository.nextImageSerial() must be implemented.");
+  }
 }

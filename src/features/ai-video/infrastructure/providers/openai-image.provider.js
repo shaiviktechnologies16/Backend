@@ -265,17 +265,7 @@ export class OpenAiImageProvider extends VideoImageProvider {
     }
 
     try {
-      if (this.storageProvider) {
-        const storedFile = await this.storageProvider.upload({
-          buffer: imgBuffer,
-          originalName: `scene-image-${Date.now()}.png`,
-          mimeType: "image/png",
-          purpose: UploadPurpose.AI_VIDEO_SCENE_IMAGE,
-          organizationId,
-          projectId,
-        });
-        return storedFile.url;
-      } else if (this.uploadFileUseCase) {
+      if (this.uploadFileUseCase) {
         const uploadRecord = await this.uploadFileUseCase.execute({
           userId: options.userId || "system",
           purpose: UploadPurpose.AI_VIDEO_SCENE_IMAGE,
@@ -289,6 +279,16 @@ export class OpenAiImageProvider extends VideoImageProvider {
           },
         });
         return uploadRecord.storageUrl;
+      } else if (this.storageProvider) {
+        const storedFile = await this.storageProvider.upload({
+          buffer: imgBuffer,
+          originalName: `scene-image-${Date.now()}.png`,
+          mimeType: "image/png",
+          purpose: UploadPurpose.AI_VIDEO_SCENE_IMAGE,
+          organizationId,
+          projectId,
+        });
+        return storedFile.url;
       }
     } catch (err) {
       if (err instanceof AppError) throw err;
@@ -360,7 +360,10 @@ export class OpenAiImageProvider extends VideoImageProvider {
     });
 
     const model = options.model || this.defaultModel;
-    const { size, width, height } = this.mapAspectRatioToSize(aspectRatio, model);
+    const { size, width, height } = this.mapAspectRatioToSize(
+      aspectRatio,
+      model,
+    );
     const quality = options.quality || "standard";
 
     let referenceBuffer = null;
@@ -391,7 +394,10 @@ export class OpenAiImageProvider extends VideoImageProvider {
           size: "1024x1024",
         };
         // Only include response_format if model explicitly supports it
-        if (this.supportsResponseFormat("dall-e-2") && options.response_format) {
+        if (
+          this.supportsResponseFormat("dall-e-2") &&
+          options.response_format
+        ) {
           editPayload.response_format = options.response_format;
         }
 
@@ -437,7 +443,8 @@ export class OpenAiImageProvider extends VideoImageProvider {
           );
         }
         responseImage = generatedData;
-        revisedPrompt = response?.data?.[0]?.revised_prompt || constructedPrompt;
+        revisedPrompt =
+          response?.data?.[0]?.revised_prompt || constructedPrompt;
       } catch (err) {
         this.handleOpenAiError(err);
       }
@@ -496,10 +503,7 @@ export class OpenAiImageProvider extends VideoImageProvider {
       );
     }
 
-    if (
-      messageLower.includes("rate limit") ||
-      messageLower.includes("quota")
-    ) {
+    if (messageLower.includes("rate limit") || messageLower.includes("quota")) {
       throw new AppError(
         `OpenAI image rate limit or quota exceeded: ${message}`,
         429,
@@ -525,4 +529,3 @@ export class OpenAiImageProvider extends VideoImageProvider {
     );
   }
 }
-

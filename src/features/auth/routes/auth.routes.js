@@ -2,7 +2,7 @@ import { Router } from "express";
 import { getCaptcha, login, register } from "../controller/auth.controller.js";
 import { createAuthenticationRateLimiter } from "../../../common/middleware/rate-limit.middleware.js";
 
-export function createAuthRoutes({ captchaMiddleware } = {}) {
+export function createAuthRoutes({ captchaMiddleware, getPlatformConfigUseCase } = {}) {
   const router = Router();
   const registrationRateLimiter = createAuthenticationRateLimiter({
     keyPrefix: "auth:register:rate_limit",
@@ -16,7 +16,21 @@ export function createAuthRoutes({ captchaMiddleware } = {}) {
     maximumAttemptsAllowed: 10,
   });
 
-  router.get("/captcha", captchaRateLimiter, getCaptcha);
+  const loadCaptchaType = async (req, res, next) => {
+    try {
+      if (getPlatformConfigUseCase) {
+        const configs = await getPlatformConfigUseCase.execute();
+        req.captchaChallengeType = configs.find(
+          (item) => item.configKey === "CAPTCHA_CHALLENGE_TYPE",
+        )?.configValue;
+      }
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  router.get("/captcha", captchaRateLimiter, loadCaptchaType, getCaptcha);
   router.post("/register", registrationRateLimiter, register);
 
   if (captchaMiddleware) {

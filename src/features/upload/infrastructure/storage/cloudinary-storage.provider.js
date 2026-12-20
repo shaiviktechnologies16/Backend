@@ -20,6 +20,8 @@ export class CloudinaryStorageProvider extends StorageProvider {
     });
 
     this.cloudinary = cloudinary;
+    this.usageCache = null;
+    this.usageCacheExpiresAt = 0;
   }
 
   async upload({
@@ -107,22 +109,104 @@ export class CloudinaryStorageProvider extends StorageProvider {
     }
   }
 
-  async delete(key, purpose = null) {
+  async delete(key, purpose = null, resourceTypeOrMimeType = null) {
     if (!key) {
       return;
     }
 
     try {
-      await this.cloudinary.uploader.destroy(key, {
-        resource_type:
-          purpose === UploadPurpose.KNOWLEDGE_FILE ? "raw" : "image",
+      const resourceType =
+        purpose === UploadPurpose.KNOWLEDGE_FILE
+          ? "raw"
+          : ["image", "video", "raw"].includes(resourceTypeOrMimeType)
+            ? resourceTypeOrMimeType
+            : resourceTypeOrMimeType?.startsWith("video/")
+              ? "video"
+              : resourceTypeOrMimeType?.startsWith("image/")
+                ? "image"
+                : "raw";
+      const result = await this.cloudinary.uploader.destroy(key, {
+        resource_type: resourceType,
         ...(purpose === UploadPurpose.KNOWLEDGE_FILE
           ? { type: "authenticated" }
           : {}),
         invalidate: true,
       });
+      if (result?.result !== "ok" && result?.result !== "not found") {
+        throw new Error("Cloudinary did not confirm upload deletion.");
+      }
     } catch (error) {
-      console.error("Cloudinary delete failed:", error);
+      throw new AppError(
+        "Stored upload could not be deleted.",
+        502,
+        "STORAGE_DELETE_FAILED",
+      );
+    }
+  }
+
+  async getStorageUsage() {
+    const provider = "Cloudinary";
+    const configured = Boolean(
+      process.env.CLOUDINARY_CLOUD_NAME &&
+        process.env.CLOUDINARY_API_KEY &&
+        process.env.CLOUDINARY_API_SECRET,
+    );
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME || null;
+    if (!configured) {
+      return {
+        provider,
+        cloudName,
+        configured: false,
+        reason: "not_configured",
+        available: false,
+        usedBytes: null,
+        capacityBytes: null,
+        remainingBytes: null,
+        usedPercent: null,
+      };
+    }
+
+    if (this.usageCache && Date.now() < this.usageCacheExpiresAt) {
+      return this.usageCache;
+    }
+
+    try {
+      const report = await this.cloudinary.api.usage();
+      const usedBytes = Number(report?.storage?.usage);
+      const capacityBytes = Number(report?.storage?.limit);
+      const hasUsed = Number.isFinite(usedBytes) && usedBytes >= 0;
+      const hasCapacity = Number.isFinite(capacityBytes) && capacityBytes > 0;
+      const result = {
+        provider,
+        cloudName,
+        configured: true,
+        available: hasUsed && hasCapacity,
+        reason: hasUsed && hasCapacity ? null : "quota_unreported",
+        usedBytes: hasUsed ? usedBytes : null,
+        capacityBytes: hasCapacity ? capacityBytes : null,
+        remainingBytes:
+          hasUsed && hasCapacity ? Math.max(0, capacityBytes - usedBytes) : null,
+        usedPercent:
+          hasUsed && hasCapacity
+            ? Math.min(100, (usedBytes / capacityBytes) * 100)
+            : null,
+      };
+      this.usageCache = result;
+      this.usageCacheExpiresAt = Date.now() + 5 * 60 * 1000;
+      return result;
+    } catch (error) {
+      console.warn("Cloudinary usage lookup failed:", error?.message || error);
+      return {
+        provider,
+        cloudName,
+        configured: true,
+        reason: "unreachable",
+        available: false,
+        usedBytes: null,
+        capacityBytes: null,
+        remainingBytes: null,
+        usedPercent: null,
+      };
     }
   }
 
@@ -137,10 +221,21 @@ export class CloudinaryStorageProvider extends StorageProvider {
     });
   }
 
+  getDownloadUrl(key) {
+    if (!key) return null;
+    return this.cloudinary.url(key, {
+      secure: true,
+      resource_type: "auto",
+      flags: "attachment",
+    });
+  }
+
   getResourceType(uploadRecord) {
-    const urlResourceType = uploadRecord.storageUrl?.match(
-      /\/(image|video|raw)\/(?:upload|private|authenticated|download)(?:\/|[?#]|$)/i,
-    )?.[1]?.toLowerCase();
+    const urlResourceType = uploadRecord.storageUrl
+      ?.match(
+        /\/(image|video|raw)\/(?:upload|private|authenticated|download)(?:\/|[?#]|$)/i,
+      )?.[1]
+      ?.toLowerCase();
     if (urlResourceType) return urlResourceType;
 
     if (uploadRecord.mimeType?.startsWith("image/")) return "image";

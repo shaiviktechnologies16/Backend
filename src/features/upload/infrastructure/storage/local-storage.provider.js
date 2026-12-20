@@ -31,13 +31,106 @@ export class LocalStorageProvider extends StorageProvider {
         key: filePath,
         url: `/uploads/${purpose}/${fileName}`,
       };
-    } catch (error) {
+    } catch (_error) {
       throw new AppError("File upload failed.", 500, "UPLOAD_FAILED");
     }
   }
 
-  async delete() {
-    return;
+  async delete(key) {
+    if (!key) return;
+    const resolved = this.resolveStorageKey(key);
+    this.assertWithinRoot(resolved, this.basePath);
+
+    let root;
+    try {
+      root = await fs.realpath(this.basePath);
+    } catch (error) {
+      if (error.code === "ENOENT") return;
+      throw error;
+    }
+
+    let realPath;
+    try {
+      realPath = await fs.realpath(resolved);
+    } catch (error) {
+      // A stale database record should still be removable when the object has
+      // already been removed from local storage.
+      if (error.code === "ENOENT") return;
+      throw error;
+    }
+
+    const relative = path.relative(root, realPath);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+      throw new Error(
+        "Managed upload path is outside the configured upload root.",
+      );
+    }
+    const stats = await fs.lstat(resolved);
+    if (!stats.isFile() || stats.isSymbolicLink()) {
+      throw new Error("Managed upload is not a regular file.");
+    }
+    await fs.unlink(resolved);
+  }
+
+  async resolveManagedPath(key) {
+    if (!key) throw new Error("Managed upload key is missing.");
+    const root = await fs.realpath(this.basePath);
+    const resolved = this.resolveStorageKey(key);
+    this.assertWithinRoot(resolved, this.basePath);
+    const realPath = await fs.realpath(resolved);
+    const relative = path.relative(root, realPath);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+      throw new Error(
+        "Managed upload path is outside the configured upload root.",
+      );
+    }
+    const stats = await fs.lstat(resolved);
+    if (!stats.isFile() || stats.isSymbolicLink()) {
+      throw new Error("Managed upload is not a regular file.");
+    }
+    return realPath;
+  }
+
+  resolveStorageKey(key) {
+    const value = String(key).replace(/\\/g, path.sep);
+    const root = path.resolve(this.basePath);
+    if (value === "/uploads" || value.startsWith("/uploads/")) {
+      return path.resolve(
+        root,
+        value.slice("/uploads".length).replace(/^[/\\]+/, ""),
+      );
+    }
+    if (value === "uploads" || value.startsWith(`uploads${path.sep}`)) {
+      return path.resolve(
+        root,
+        value.slice("uploads".length).replace(/^[/\\]+/, ""),
+      );
+    }
+    if (path.isAbsolute(value)) {
+      const uploadsSegment = `${path.sep}uploads${path.sep}`;
+      const uploadsIndex = value.lastIndexOf(uploadsSegment);
+      if (uploadsIndex >= 0) {
+        return path.resolve(
+          root,
+          value.slice(uploadsIndex + uploadsSegment.length),
+        );
+      }
+    }
+    return path.isAbsolute(value)
+      ? path.resolve(value)
+      : path.resolve(root, value);
+  }
+
+  assertWithinRoot(filePath, rootPath) {
+    const relative = path.relative(
+      path.resolve(rootPath),
+      path.resolve(filePath),
+    );
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+      throw new Error(
+        "Managed upload path is outside the configured upload root.",
+      );
+    }
   }
 
   async getUrl(key) {

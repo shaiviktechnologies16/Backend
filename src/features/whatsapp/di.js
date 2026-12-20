@@ -115,7 +115,6 @@ export const createWhatsappModule = ({
   const createPlatformWhatsappConnectionUseCase =
     new CreatePlatformWhatsappConnectionUseCase({
       platformWhatsappConnectionRepository,
-      platformEvolutionWhatsappProvider,
     });
 
   const getPlatformWhatsappConnectionsUseCase =

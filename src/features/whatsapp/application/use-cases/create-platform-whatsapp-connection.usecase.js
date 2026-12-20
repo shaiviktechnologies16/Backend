@@ -1,16 +1,10 @@
 import { AppError } from "../../../../common/errors/AppError.js";
 import { PlatformWhatsappConnection } from "../../domain/entities/platform-whatsapp-connection.entity.js";
-import envConfig from "../../../../config/env.config.js";
 
 export class CreatePlatformWhatsappConnectionUseCase {
-  constructor({
-    platformWhatsappConnectionRepository,
-    platformEvolutionWhatsappProvider,
-  }) {
+  constructor({ platformWhatsappConnectionRepository }) {
     this.platformWhatsappConnectionRepository =
       platformWhatsappConnectionRepository;
-
-    this.platformEvolutionWhatsappProvider = platformEvolutionWhatsappProvider;
   }
 
   async execute({
@@ -63,12 +57,6 @@ export class CreatePlatformWhatsappConnectionUseCase {
       );
     }
 
-    const evolution =
-      await this.platformEvolutionWhatsappProvider.createInstance({
-        instanceName,
-        webhookUrl: envConfig.evolution.webhookUrl,
-      });
-
     const connection = new PlatformWhatsappConnection({
       name,
       provider,
@@ -88,7 +76,10 @@ export class CreatePlatformWhatsappConnectionUseCase {
 
     return {
       connection: createdConnection,
-      evolution,
+      // Provider instances are provisioned when an admin explicitly connects
+      // the saved connection. Creating the platform record must not depend on
+      // Evolution API availability.
+      evolution: null,
     };
   }
 }

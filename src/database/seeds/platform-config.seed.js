@@ -135,6 +135,12 @@ const configs = [
     description: "Enable CAPTCHA protection for Platform and Workspace logins",
   },
   {
+    configKey: "CAPTCHA_CHALLENGE_TYPE",
+    configValue: "TEXT",
+    isSecret: false,
+    description: "CAPTCHA challenge type for Platform and Workspace logins",
+  },
+  {
     configKey: "RAZORPAY_KEY_ID",
     configValue: process.env.RAZORPAY_KEY_ID || "",
     isSecret: false,

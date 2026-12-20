@@ -50,37 +50,119 @@ export class ConnectPlatformWhatsappConnectionUseCase {
       );
     }
 
-    let instanceExists = false;
+    let existingInstance = null;
 
     try {
-      const instance =
-        await this.platformEvolutionWhatsappProvider.fetchInstance(
-          instanceName,
-        );
-
-      instanceExists = true;
+      existingInstance =
+        await this.platformEvolutionWhatsappProvider.fetchInstance(instanceName);
     } catch (error) {
       const status = error.response?.status;
 
       if (status !== 404) {
-        throw error;
+        throw new AppError(
+          error.response?.data?.message ||
+            "Could not check the Evolution API instance. Verify the Evolution API URL and API key.",
+          502,
+          "PLATFORM_WHATSAPP_PROVIDER_UNAVAILABLE",
+        );
       }
     }
 
+    // Evolution may return HTTP 200 with an empty array when the requested
+    // instance has not been provisioned yet. A successful request alone does
+    // not mean the instance exists.
+    const instances = Array.isArray(existingInstance)
+      ? existingInstance
+      : Array.isArray(existingInstance?.data)
+        ? existingInstance.data
+        : existingInstance
+          ? [existingInstance]
+          : [];
+    const instanceExists = instances.some((item) => {
+      const candidate = item?.instance || item;
+      return (
+        candidate?.instanceName === instanceName ||
+        candidate?.name === instanceName
+      );
+    });
+
+    let createResult = null;
     if (!instanceExists) {
-      await this.platformEvolutionWhatsappProvider.createInstance({
-        instanceName,
-        webhookUrl: envConfig.evolution.webhookUrl,
-      });
+      try {
+        createResult = await this.platformEvolutionWhatsappProvider.createInstance({
+          instanceName,
+          webhookUrl: envConfig.evolution.webhookUrl,
+        });
+      } catch (error) {
+        throw new AppError(
+          error.response?.data?.message ||
+            "Evolution API could not create the WhatsApp instance. Verify the Evolution API URL and API key.",
+          502,
+          "PLATFORM_WHATSAPP_INSTANCE_CREATE_FAILED",
+        );
+      }
     } else if (envConfig.evolution.webhookUrl) {
-      await this.platformEvolutionWhatsappProvider.setWebhook(
-        instanceName,
-        envConfig.evolution.webhookUrl,
+      // Webhook setup is useful for status updates, but it must not block the
+      // QR pairing flow when an Evolution deployment does not support it.
+      try {
+        await this.platformEvolutionWhatsappProvider.setWebhook(
+          instanceName,
+          envConfig.evolution.webhookUrl,
+        );
+      } catch (error) {
+        console.warn("[PLATFORM_WHATSAPP_WEBHOOK_SETUP_FAILED]", {
+          instanceName,
+          status: error.response?.status,
+          message: error.response?.data?.message || error.message,
+        });
+      }
+    }
+
+    let evolution =
+      createResult?.qrcode ||
+      createResult?.qrCode ||
+      createResult?.data?.qrcode ||
+      null;
+
+    if (!(evolution?.base64 || evolution?.qrCode || evolution?.image)) {
+      try {
+        evolution = await this.platformEvolutionWhatsappProvider.getQrCode(
+          instanceName,
+        );
+      } catch (error) {
+        throw new AppError(
+          error.response?.data?.message ||
+            "Evolution API could not generate a QR code. Check the provider service and try again.",
+          502,
+          "PLATFORM_WHATSAPP_QR_GENERATION_FAILED",
+        );
+      }
+    }
+
+    if (evolution?.error) {
+      throw new AppError(
+        evolution.message || "Evolution could not generate a WhatsApp QR code.",
+        502,
+        "PLATFORM_WHATSAPP_QR_GENERATION_FAILED",
       );
     }
 
-    const evolution =
-      await this.platformEvolutionWhatsappProvider.getQrCode(instanceName);
+    const qrBase64 =
+      evolution?.base64 ||
+      evolution?.qrcode?.base64 ||
+      evolution?.qrCode?.base64 ||
+      evolution?.image ||
+      null;
+    const pairingCode = evolution?.pairingCode || evolution?.qrcode?.pairingCode || null;
+    const qrCode = evolution?.code || evolution?.qrcode?.code || null;
+
+    if (!qrBase64 && !qrCode && !pairingCode) {
+      throw new AppError(
+        "Evolution did not return a QR code or pairing code. Check the Evolution API instance and try again.",
+        502,
+        "PLATFORM_WHATSAPP_QR_CODE_MISSING",
+      );
+    }
 
     const updatedConnection =
       await this.platformWhatsappConnectionRepository.update(connection.id, {
@@ -91,9 +173,9 @@ export class ConnectPlatformWhatsappConnectionUseCase {
       connection: updatedConnection,
       evolution: {
         instanceName,
-        pairingCode: evolution?.pairingCode || null,
-        code: evolution?.code || null,
-        base64: evolution?.base64 || null,
+        pairingCode,
+        code: qrCode,
+        base64: qrBase64,
         count: evolution?.count ?? null,
       },
     };

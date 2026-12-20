@@ -10,5 +10,11 @@ export function createWorkspaceSettingsRoutes({
 
   router.put("/", ...middleware, workspaceSettingsController.update);
 
+  router.get("/export", ...middleware, workspaceSettingsController.exportOrganizationData);
+
+  router.get("/backups/schedule", ...middleware, workspaceSettingsController.getBackupManagement);
+  router.put("/backups/schedule", ...middleware, workspaceSettingsController.updateBackupSchedule);
+  router.get("/backups/:backupId/download", ...middleware, workspaceSettingsController.downloadStoredBackup);
+
   return router;
 }

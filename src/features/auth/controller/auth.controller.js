@@ -3,12 +3,15 @@ import { authService } from "../../../container/services.js";
 import { captchaService } from "../../../common/security/captcha.service.js";
 
 export const getCaptcha = asyncHandler(async (req, res) => {
-  const challenge = captchaService.generateCaptcha();
+  const challenge = captchaService.generateCaptcha(req.captchaChallengeType);
   res.status(200).json({
     success: true,
     data: {
       captchaToken: challenge.captchaToken,
       captchaImage: challenge.captchaImage,
+      captchaType: challenge.captchaType,
+      captchaPrompt: challenge.captchaPrompt,
+      dragStartPosition: challenge.dragStartPosition,
     },
   });
 });

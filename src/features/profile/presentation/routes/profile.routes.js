@@ -25,5 +25,7 @@ export default function createProfileRoutes({
     profileController.updateProfilePhoto,
   );
 
+  router.delete("/photo", authMiddleware, profileController.removeProfilePhoto);
+
   return router;
 }

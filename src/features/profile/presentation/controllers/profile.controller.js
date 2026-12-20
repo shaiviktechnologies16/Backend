@@ -3,10 +3,12 @@ export class ProfileController {
     getProfileUseCase,
     updateProfileUseCase,
     updateProfilePhotoUseCase,
+    removeProfilePhotoUseCase,
   }) {
     this.getProfileUseCase = getProfileUseCase;
     this.updateProfileUseCase = updateProfileUseCase;
     this.updateProfilePhotoUseCase = updateProfilePhotoUseCase;
+    this.removeProfilePhotoUseCase = removeProfilePhotoUseCase;
   }
 
   getProfile = async (req, res, next) => {
@@ -61,6 +63,22 @@ export class ProfileController {
       return res.status(200).json({
         success: true,
         message: "Profile photo updated successfully.",
+        data: user,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  removeProfilePhoto = async (req, res, next) => {
+    try {
+      const user = await this.removeProfilePhotoUseCase.execute({
+        userId: req.user.id,
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: "Profile photo removed successfully.",
         data: user,
       });
     } catch (error) {

@@ -7,6 +7,7 @@ export const WebsiteContentEntryOrmEntity = new EntitySchema({
     id: { type: "uuid", primary: true, generated: "uuid" },
     websiteId: { name: "website_id", type: "uuid", nullable: false },
     collection: { type: "varchar", length: 50, nullable: false },
+    themeKey: { name: "theme_key", type: "varchar", length: 120, nullable: true },
     name: { type: "varchar", length: 255, nullable: false },
     slug: { type: "varchar", length: 180, nullable: false },
     content: { type: "jsonb", nullable: false, default: "{}" },

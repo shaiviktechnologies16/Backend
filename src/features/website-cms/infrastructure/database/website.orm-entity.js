@@ -9,6 +9,8 @@ export const WebsiteOrmEntity = new EntitySchema({
     projectId: { name: "project_id", type: "uuid", nullable: true },
     templateId: { name: "template_id", type: "uuid", nullable: true },
     templateVersion: { name: "template_version", type: "integer", default: 1 },
+    activeThemeId: { name: "active_theme_id", type: "uuid", nullable: true },
+    draftThemeId: { name: "draft_theme_id", type: "uuid", nullable: true },
     name: { type: "varchar", length: 255, nullable: false },
     slug: { type: "varchar", length: 160, nullable: false, unique: true },
     domain: { type: "varchar", length: 255, nullable: true, unique: true },

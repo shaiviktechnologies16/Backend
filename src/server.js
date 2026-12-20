@@ -4,7 +4,7 @@ import app from "./app.js";
 import { appConfig } from "./config/index.js";
 import { AppDataSource, registerPoolDiagnostics } from "./database/datasource.js";
 import { connectRedis, redisClient } from "./infrastructure/redis/redis.client.js";
-import { dailyClosureScheduler } from "./container/services.js";
+import { dailyClosureScheduler, organizationBackupScheduler } from "./container/services.js";
 import {
   initializeWorkspaceRealtimePubSub,
   shutdownWorkspaceRealtimePubSub,
@@ -206,6 +206,13 @@ async function bootstrap() {
           console.warn("⚠️ Failed to start daily closure scheduler:", schedErr?.message || schedErr);
         }
       }
+      if (process.env.ENABLE_ORGANIZATION_BACKUP_SCHEDULER !== "false") {
+        try {
+          organizationBackupScheduler.start();
+        } catch (schedErr) {
+          console.warn("⚠️ Failed to start organization backup scheduler:", schedErr?.message || schedErr);
+        }
+      }
     });
 
     const gracefulShutdown = async (signal) => {
@@ -219,6 +226,7 @@ async function bootstrap() {
           if (dailyClosureScheduler?.stop) {
             dailyClosureScheduler.stop();
           }
+          organizationBackupScheduler?.stop?.();
           await shutdownWorkspaceRealtimePubSub();
           if (redisClient?.isOpen) {
             await redisClient.quit();

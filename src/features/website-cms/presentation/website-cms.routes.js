@@ -15,6 +15,10 @@ export function createWebsiteCmsRoutes({ controller, workspaceMiddleware, permis
   router.get("/", permission("website.view"), controller.list);
   router.post("/", permission("website.create"), controller.create);
   router.get("/:websiteId", permission("website.view"), controller.detail);
+  router.get("/:websiteId/themes", permission("website.view"), controller.themes);
+  router.get("/:websiteId/themes/:themeKey", permission("website.view"), controller.getTheme);
+  router.put("/:websiteId/theme", workspaceAdminOnly, permission("website.update"), controller.selectTheme);
+  router.get("/:websiteId/preview", workspaceAdminOnly, permission("website.view"), controller.preview);
   router.get("/:websiteId/overview", permission("website.view"), controller.overview);
   router.get("/:websiteId/modules", permission("website.view"), controller.modules);
   router.post("/:websiteId/modules", workspaceAdminOnly, permission("website.create"), controller.createModule);
@@ -58,8 +62,19 @@ export function createPublicWebsiteRoutes({ controller }) {
   return router;
 }
 
+export function createPublicSiteRoutes({ controller }) {
+  const router = Router();
+  router.get("/:siteIdentifier", (req, res, next) => {
+    req.params.slug = req.params.siteIdentifier;
+    next();
+  }, controller.publicBootstrap);
+  return router;
+}
+
 export function createPlatformWebsiteRoutes({ controller, middleware }) {
   const router = Router();
+  router.get("/themes", ...middleware, controller.platformThemes);
+  router.patch("/themes/:themeId", ...middleware, controller.platformUpdateTheme);
   router.get("/templates", ...middleware, controller.platformTemplates);
   router.post("/templates", ...middleware, controller.platformCreateTemplate);
   router.patch("/templates/:templateId", ...middleware, controller.platformUpdateTemplate);

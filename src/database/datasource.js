@@ -80,6 +80,8 @@ import { WebsiteSeoOrmEntity } from "../features/website-cms/infrastructure/data
 import { WebsiteContentEntryOrmEntity } from "../features/website-cms/infrastructure/database/website-content-entry.orm-entity.js";
 import { WebsiteTemplateOrmEntity } from "../features/website-cms/infrastructure/database/website-template.orm-entity.js";
 import { WebsiteModuleOrmEntity } from "../features/website-cms/infrastructure/database/website-module.orm-entity.js";
+import { WebsiteThemeOrmEntity } from "../features/website-cms/infrastructure/database/website-theme.orm-entity.js";
+import { OrganizationBackupOrmEntity, OrganizationBackupScheduleOrmEntity } from "../features/organization/infrastructure/database/organization-backup.orm-entities.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -180,6 +182,9 @@ export const AppDataSource = new DataSource({
     WebsiteContentEntryOrmEntity,
     WebsiteTemplateOrmEntity,
     WebsiteModuleOrmEntity,
+    WebsiteThemeOrmEntity,
+    OrganizationBackupScheduleOrmEntity,
+    OrganizationBackupOrmEntity,
   ],
 
   migrations: [path.join(__dirname, "migrations/*.js")],

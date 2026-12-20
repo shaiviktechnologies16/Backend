@@ -82,24 +82,62 @@ export class CaptchaService {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="background-color: ${bgColor}; border-radius: 8px; user-select: none;">${noiseLines}${noiseDots}${textElements}</svg>`;
   }
 
-  generateCaptcha() {
-    const code = this.generateCode(5);
+  createDragSvg(targetPosition) {
+    const trackX = 18;
+    const trackWidth = 264;
+    const targetX = trackX + Math.round((targetPosition / 100) * (trackWidth - 24));
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="84" viewBox="0 0 300 84"><defs><linearGradient id="bg" x2="1"><stop stop-color="#eef2ff"/><stop offset="1" stop-color="#e0f2fe"/></linearGradient></defs><rect width="300" height="84" rx="12" fill="url(#bg)"/><text x="18" y="25" font-family="Arial,sans-serif" font-size="12" fill="#334155">Drag the slider piece into the outlined target</text><rect x="${trackX}" y="42" width="${trackWidth}" height="24" rx="7" fill="#cbd5e1"/><rect x="${targetX}" y="42" width="24" height="24" rx="6" fill="#fff" stroke="#2563eb" stroke-width="2" stroke-dasharray="4 3"/></svg>`;
+    return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+  }
+
+  generateCaptcha(challengeType = "TEXT") {
+    const normalizedType = ["TEXT", "CALCULATION", "IMAGE_DRAG"].includes(
+      String(challengeType).toUpperCase(),
+    )
+      ? String(challengeType).toUpperCase()
+      : "TEXT";
+    let answer;
+    let captchaImage = null;
+    let captchaPrompt = null;
+    let dragStartPosition = null;
+    let svg = null;
+
+    if (normalizedType === "CALCULATION") {
+      const first = crypto.randomInt(1, 10);
+      const second = crypto.randomInt(1, 10);
+      const useAddition = crypto.randomInt(0, 2) === 0;
+      const left = useAddition ? first : Math.max(first, second);
+      const right = useAddition ? second : Math.min(first, second);
+      const operator = useAddition ? "+" : "−";
+      answer = String(useAddition ? left + right : left - right);
+      captchaPrompt = `What is ${left} ${operator} ${right}?`;
+    } else if (normalizedType === "IMAGE_DRAG") {
+      const targetPosition = crypto.randomInt(20, 81);
+      dragStartPosition = 0;
+      answer = String(targetPosition);
+      captchaImage = this.createDragSvg(targetPosition);
+    } else {
+      answer = this.generateCode(5);
+      svg = this.createSvg(answer);
+      captchaImage = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+    }
+
     const token = crypto.randomUUID();
     const hash = crypto
       .createHash("sha256")
-      .update(code.toLowerCase())
+      .update(answer.toLowerCase())
       .digest("hex");
     const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes expiration
 
-    this.store.set(token, { hash, expiresAt });
-
-    const svg = this.createSvg(code);
-    const captchaImage = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+    this.store.set(token, { hash, expiresAt, type: normalizedType });
 
     return {
       captchaToken: token,
       captchaImage,
       svg,
+      captchaType: normalizedType,
+      captchaPrompt,
+      dragStartPosition,
     };
   }
 

@@ -118,11 +118,16 @@ export const validateUploadedFileMimeType = (mimeTypeString) => {
 
 export const validateUploadedFileContent = (fileBuffer, mimeTypeString) => {
   if (!Buffer.isBuffer(fileBuffer) || fileBuffer.length === 0) return false;
-  const mimeType = String(mimeTypeString || "").toLowerCase().trim();
-  const startsWith = (...bytes) => bytes.every((byte, index) => fileBuffer[index] === byte);
+  const mimeType = String(mimeTypeString || "")
+    .toLowerCase()
+    .trim();
+  const startsWith = (...bytes) =>
+    bytes.every((byte, index) => fileBuffer[index] === byte);
   const hasAsciiAt = (text, offset = 0) =>
-    fileBuffer.subarray(offset, offset + text.length).toString("ascii") === text;
-  const containsAscii = (text) => fileBuffer.includes(Buffer.from(text, "ascii"));
+    fileBuffer.subarray(offset, offset + text.length).toString("ascii") ===
+    text;
+  const containsAscii = (text) =>
+    fileBuffer.includes(Buffer.from(text, "ascii"));
 
   if (mimeType === "image/jpeg") return startsWith(0xff, 0xd8, 0xff);
   if (mimeType === "image/png") {
@@ -135,11 +140,18 @@ export const validateUploadedFileContent = (fileBuffer, mimeTypeString) => {
     return hasAsciiAt("GIF87a") || hasAsciiAt("GIF89a");
   }
   if (mimeType === "application/pdf") return hasAsciiAt("%PDF-");
-  if (mimeType === "audio/wav" || mimeType === "audio/x-wav" || mimeType === "audio/wave") {
+  if (
+    mimeType === "audio/wav" ||
+    mimeType === "audio/x-wav" ||
+    mimeType === "audio/wave"
+  ) {
     return hasAsciiAt("RIFF") && hasAsciiAt("WAVE", 8);
   }
   if (mimeType === "audio/mpeg" || mimeType === "audio/mp3") {
-    return hasAsciiAt("ID3") || (fileBuffer[0] === 0xff && (fileBuffer[1] & 0xe0) === 0xe0);
+    return (
+      hasAsciiAt("ID3") ||
+      (fileBuffer[0] === 0xff && (fileBuffer[1] & 0xe0) === 0xe0)
+    );
   }
   if (mimeType === "audio/aac") {
     return fileBuffer[0] === 0xff && (fileBuffer[1] & 0xf6) === 0xf0;
@@ -147,19 +159,38 @@ export const validateUploadedFileContent = (fileBuffer, mimeTypeString) => {
   if (mimeType === "audio/ogg") return hasAsciiAt("OggS");
   if (mimeType === "audio/webm") return startsWith(0x1a, 0x45, 0xdf, 0xa3);
   if (mimeType === "audio/flac") return hasAsciiAt("fLaC");
-  if (mimeType === "audio/m4a" || mimeType === "audio/x-m4a" || mimeType === "audio/mp4") {
+  if (
+    mimeType === "audio/m4a" ||
+    mimeType === "audio/x-m4a" ||
+    mimeType === "audio/mp4"
+  ) {
     return hasAsciiAt("ftyp", 4);
   }
 
   const isZip = startsWith(0x50, 0x4b, 0x03, 0x04);
-  if (mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
-    return isZip && containsAscii("word/") && containsAscii("[Content_Types].xml");
+  if (
+    mimeType ===
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  ) {
+    return (
+      isZip && containsAscii("word/") && containsAscii("[Content_Types].xml")
+    );
   }
-  if (mimeType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
-    return isZip && containsAscii("xl/") && containsAscii("[Content_Types].xml");
+  if (
+    mimeType ===
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  ) {
+    return (
+      isZip && containsAscii("xl/") && containsAscii("[Content_Types].xml")
+    );
   }
-  if (mimeType === "application/vnd.openxmlformats-officedocument.presentationml.presentation") {
-    return isZip && containsAscii("ppt/") && containsAscii("[Content_Types].xml");
+  if (
+    mimeType ===
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  ) {
+    return (
+      isZip && containsAscii("ppt/") && containsAscii("[Content_Types].xml")
+    );
   }
   if (
     mimeType === "application/msword" ||
@@ -283,8 +314,13 @@ export const fileUploadGuardMiddleware = async (request, response, next) => {
             request.file.buffer,
             request.file.mimetype,
           );
+        const imageWasReencoded = optimizedBufferResult !== request.file.buffer;
         request.file.buffer = optimizedBufferResult;
         request.file.size = optimizedBufferResult.length;
+        if (imageWasReencoded) {
+          request.file.mimetype = "image/jpeg";
+          request.file.originalname = `${path.parse(request.file.originalname).name}.jpg`;
+        }
       }
     }
 
