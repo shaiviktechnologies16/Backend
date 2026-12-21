@@ -89,27 +89,35 @@ export class InvoiceService {
       // Ignore if company_profiles table doesn't exist
     }
 
-    // 4. Notification Recipient Phone (optional)
+    // 4. Configured WhatsApp Notification Recipient (highest priority for WhatsApp delivery)
     let notifRecipient = {};
     try {
       const notificationRes = await this.dataSource.query(
-        `SELECT recipient_phone_number FROM enquiry_notification_recipients WHERE organization_id = $1 AND recipient_phone_number IS NOT NULL AND TRIM(recipient_phone_number) != '' LIMIT 1`,
+        `SELECT recipient_phone_number
+         FROM organization_enquiry_notification_recipients
+         WHERE organization_id = $1
+           AND channel = 'WHATSAPP'
+           AND enabled = true
+           AND recipient_phone_number IS NOT NULL
+           AND TRIM(recipient_phone_number) != ''
+         ORDER BY updated_at DESC
+         LIMIT 1`,
         [organizationId],
       );
       notifRecipient = notificationRes[0] || {};
     } catch (_err) {
-      // Ignore if enquiry_notification_recipients table doesn't exist
+      // Ignore if organization_enquiry_notification_recipients table doesn't exist
     }
 
     const primaryUser = primaryMember[0] || {};
     const phoneUser = memberWithPhone[0] || {};
 
     const resolvedPhone =
+      notifRecipient.recipient_phone_number ||
       phoneUser.phone ||
       primaryUser.phone ||
       profile.phone ||
       profile.alternate_phone ||
-      notifRecipient.recipient_phone_number ||
       null;
 
     return {
