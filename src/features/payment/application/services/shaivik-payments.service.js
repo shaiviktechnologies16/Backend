@@ -2886,7 +2886,7 @@ export class ShaivikPaymentsService {
     };
   }
 
-  async getTransactionDetail(paymentId) {
+  async getTransactionDetail(paymentId, { includeFeeBreakdown = false } = {}) {
     const payment = await this.repo.findPaymentByPublicId(paymentId);
     if (!payment) throw new AppError("Payment not found.", 404, "PAYMENT_NOT_FOUND");
     const [merchant, application, transactions, attempts, refunds, webhooks] = await Promise.all([
@@ -2898,6 +2898,43 @@ export class ShaivikPaymentsService {
       this.repo.listClientWebhooks({ paymentId }),
     ]);
 
+    let feeBreakdown = null;
+    if (
+      includeFeeBreakdown &&
+      payment.providerPaymentId &&
+      [PAYMENT_STATUSES.SUCCESS, PAYMENT_STATUSES.PARTIALLY_REFUNDED].includes(payment.status)
+    ) {
+      try {
+        const { adapter } = await this.router.resolveLockedProvider(payment);
+        if (typeof adapter.getPaymentStatus === "function") {
+          const providerState = await adapter.getPaymentStatus(payment.providerPaymentId);
+          const raw = providerState?.raw;
+          if (raw && Number.isFinite(Number(raw.amount)) && raw.fee !== undefined && raw.fee !== null) {
+            const amountPaise = Number(raw.amount);
+            const feePaise = Number(raw.fee || 0);
+            const taxPaise = Number(raw.tax || 0);
+            const grossAmount = roundMoney(amountPaise / 100);
+            const gatewayFee = roundMoney(feePaise / 100);
+            const gatewayTax = roundMoney(taxPaise / 100);
+            const netAfterCharges = Math.max(0, roundMoney((amountPaise - feePaise) / 100));
+            const alreadyRefunded = roundMoney(payment.refundedAmount || 0);
+            feeBreakdown = {
+              grossAmount,
+              gatewayFee,
+              gatewayTax,
+              netAfterCharges,
+              alreadyRefunded,
+              netRefundable: Math.max(0, roundMoney(netAfterCharges - alreadyRefunded)),
+              source: String(payment.provider || "PROVIDER").toUpperCase(),
+            };
+          }
+        }
+      } catch {
+        // Non-blocking: still return transaction details even if provider fee fetch fails
+        feeBreakdown = null;
+      }
+    }
+
     return {
       payment,
       merchant: merchant ? { id: merchant.id, name: merchant.name, logoUrl: merchant.logoUrl } : null,
@@ -2906,6 +2943,7 @@ export class ShaivikPaymentsService {
       attempts,
       refunds,
       webhooks,
+      feeBreakdown,
     };
   }
 }

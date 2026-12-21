@@ -295,7 +295,9 @@ export class ShaivikPaymentsController {
 
   getTransactionDetail = async (req, res, next) => {
     try {
-      const result = await this.service.getTransactionDetail(req.params.paymentId);
+      const result = await this.service.getTransactionDetail(req.params.paymentId, {
+        includeFeeBreakdown: true,
+      });
       res.json({ success: true, data: result });
     } catch (err) {
       next(err);
