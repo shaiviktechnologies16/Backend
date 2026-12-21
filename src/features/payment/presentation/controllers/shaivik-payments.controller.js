@@ -192,6 +192,7 @@ export class ShaivikPaymentsController {
       const result = await this.service.testProviderConfiguration({
         applicationId: req.params.id,
         provider: req.params.provider,
+        environment: req.body?.environment || req.query?.environment || undefined,
       });
       res.json({ success: true, data: result });
     } catch (err) {

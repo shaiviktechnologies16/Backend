@@ -725,36 +725,114 @@ export class ShaivikPaymentsService {
     return this.#safeProviderConfig(updated);
   }
 
-  async testProviderConfiguration({ applicationId, provider }) {
+  async testProviderConfiguration({ applicationId, provider, environment = null }) {
     const app = await this.repo.findApplicationById(applicationId);
     if (!app) throw new AppError("Application not found.", 404, "APPLICATION_NOT_FOUND");
     const normProvider = normalizeProviderName(provider);
+    const targetEnv = environment
+      ? String(environment).toUpperCase() === "LIVE"
+        ? "LIVE"
+        : "TEST"
+      : app.environment;
     const cfg = await this.repo.findProviderConfig({
       applicationId,
       provider: normProvider,
-      environment: app.environment,
+      environment: targetEnv,
     });
     if (!cfg) {
-      return { provider: normProvider, healthStatus: "NOT_CONFIGURED", ok: false, message: "Provider is not configured." };
+      return {
+        provider: normProvider,
+        environment: targetEnv,
+        healthStatus: "NOT_CONFIGURED",
+        ok: false,
+        message: `Provider is not configured for ${targetEnv} environment.`,
+      };
     }
     const creds = this.router.decryptCredentials(cfg);
-    const ok = hasRequiredCredentials(normProvider, creds);
-    const healthStatus = !cfg.isActive ? "DISABLED" : ok ? "CONFIGURED" : "CONFIGURATION_ERROR";
+    const hasCreds = hasRequiredCredentials(normProvider, creds);
+    if (!cfg.isActive) {
+      if (this.repo.updateProviderConfigById) {
+        await this.repo.updateProviderConfigById(cfg.id, {
+          healthStatus: "DISABLED",
+          lastHealthCheckAt: new Date(),
+        });
+      }
+      return {
+        provider: normProvider,
+        environment: targetEnv,
+        healthStatus: "DISABLED",
+        ok: false,
+        message: `Provider is currently disabled for ${targetEnv}.`,
+        capabilities: getProviderDefaultCapabilities(normProvider),
+      };
+    }
+    if (!hasCreds) {
+      if (this.repo.updateProviderConfigById) {
+        await this.repo.updateProviderConfigById(cfg.id, {
+          healthStatus: "CONFIGURATION_ERROR",
+          lastHealthCheckAt: new Date(),
+        });
+      }
+      return {
+        provider: normProvider,
+        environment: targetEnv,
+        healthStatus: "CONFIGURATION_ERROR",
+        ok: false,
+        message: `Required credentials are incomplete for ${targetEnv}.`,
+        capabilities: getProviderDefaultCapabilities(normProvider),
+      };
+    }
+
+    let ok = true;
+    let healthStatus = "CONFIGURED";
+    let message = `Required ${targetEnv} credentials are present and decrypted successfully.`;
+    let latencyMs = null;
+
+    if (normProvider === PAYMENT_PROVIDERS.RAZORPAY && typeof fetch === "function") {
+      const startedAt = Date.now();
+      try {
+        const auth = Buffer.from(`${creds.keyId}:${creds.keySecret}`).toString("base64");
+        const res = await fetch("https://api.razorpay.com/v1/orders?count=1", {
+          method: "GET",
+          headers: { Authorization: `Basic ${auth}` },
+          signal: AbortSignal.timeout(8000),
+        });
+        latencyMs = Date.now() - startedAt;
+        if (res.ok) {
+          healthStatus = "HEALTHY";
+          ok = true;
+          message = `Connected to Razorpay ${targetEnv} API successfully (${latencyMs} ms).`;
+        } else if (res.status === 401 || res.status === 403) {
+          healthStatus = "CONFIGURATION_ERROR";
+          ok = false;
+          message = `Razorpay rejected the ${targetEnv} API credentials (HTTP ${res.status}).`;
+        } else {
+          healthStatus = "DEGRADED";
+          ok = false;
+          message = `Razorpay ${targetEnv} API returned HTTP ${res.status}.`;
+        }
+      } catch (err) {
+        latencyMs = Date.now() - startedAt;
+        healthStatus = "DEGRADED";
+        ok = false;
+        message = `Could not reach Razorpay ${targetEnv} API (${err?.name === "TimeoutError" ? "timeout" : "network error"}).`;
+      }
+    }
+
     if (this.repo.updateProviderConfigById) {
       await this.repo.updateProviderConfigById(cfg.id, {
         healthStatus,
         lastHealthCheckAt: new Date(),
+        ...(latencyMs !== null ? { lastLatencyMs: latencyMs } : {}),
       });
     }
     return {
       provider: normProvider,
+      environment: targetEnv,
       healthStatus,
-      ok: ok && cfg.isActive,
-      message: !cfg.isActive
-        ? "Provider is currently disabled."
-        : ok
-          ? "Required credentials are present and decrypted successfully."
-          : "Required credentials are incomplete.",
+      ok,
+      latencyMs,
+      message,
       capabilities: getProviderDefaultCapabilities(normProvider),
     };
   }
