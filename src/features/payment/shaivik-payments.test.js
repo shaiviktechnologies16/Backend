@@ -1357,3 +1357,62 @@ test("strict environment isolation validates Razorpay key prefixes, blocks cross
   const lockedLive = await env.service.router.resolveLockedProvider(await env.repo.findPaymentByPublicId(pLive.paymentId));
   assert.equal(lockedLive.config.environment, "LIVE");
 });
+
+test("onPaymentRefunded fires dynamically on full refund and explicit partial-refund cancel, not default partial refund", async () => {
+  const env = createInMemoryEnv();
+  const revokedCalls = [];
+  env.service.onPaymentRefunded = async (payment, info) => {
+    revokedCalls.push({ paymentId: payment.paymentId, info });
+  };
+  const hookedService = env.service;
+
+  const merchant = await hookedService.createMerchant({ name: "Sub Merchant" });
+  const { application: app } = await hookedService.createApplication({
+    merchantId: merchant.id,
+    name: "Sub App",
+    environment: "TEST",
+    allowedOrigins: ["https://example.com"],
+  });
+  await hookedService.configureProvider({
+    applicationId: app.id,
+    provider: "RAZORPAY",
+    input: { environment: "TEST", keyId: "rzp_test_ok", keySecret: "sec_t", isActive: true, refundsEnabled: true },
+  });
+
+  const p1 = await hookedService.createPayment({
+    application: app,
+    input: {
+      amount: 100,
+      referenceId: "SUB-REF-1",
+      metadata: { source: "workspace_subscription", organizationId: "org-1", planId: "plan-starter" },
+    },
+  });
+  const row1 = await env.repo.findPaymentByPublicId(p1.paymentId);
+  await hookedService.transitionPaymentStatus(row1, "SUCCESS", { providerPaymentId: "pay_mock_1" });
+
+  // Partial refund with cancelSubscription: false -> should NOT revoke
+  await hookedService.createRefund({ paymentId: p1.paymentId, amount: 20, cancelSubscription: false });
+  assert.equal(revokedCalls.length, 0);
+
+  // Partial refund with cancelSubscription: true -> MUST revoke dynamically
+  await hookedService.createRefund({ paymentId: p1.paymentId, amount: 30, cancelSubscription: true });
+  assert.equal(revokedCalls.length, 1);
+  assert.equal(revokedCalls[0].paymentId, p1.paymentId);
+  assert.equal(revokedCalls[0].info.cancelSubscription, true);
+
+  // Full refund without explicit flag -> MUST auto-revoke dynamically
+  const p2 = await hookedService.createPayment({
+    application: app,
+    input: {
+      amount: 100,
+      referenceId: "SUB-REF-2",
+      metadata: { source: "workspace_subscription", organizationId: "org-2", planId: "plan-starter" },
+    },
+  });
+  const row2 = await env.repo.findPaymentByPublicId(p2.paymentId);
+  await hookedService.transitionPaymentStatus(row2, "SUCCESS", { providerPaymentId: "pay_mock_2" });
+  await hookedService.createRefund({ paymentId: p2.paymentId });
+  assert.equal(revokedCalls.length, 2);
+  assert.equal(revokedCalls[1].paymentId, p2.paymentId);
+  assert.equal(revokedCalls[1].info.nextStatus, "REFUNDED");
+});

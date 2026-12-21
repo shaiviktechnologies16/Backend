@@ -789,6 +789,7 @@ export class ShaivikPaymentsService {
     let healthStatus = "CONFIGURED";
     let message = `Required ${targetEnv} credentials are present and decrypted successfully.`;
     let latencyMs = null;
+    let dynamicQrAvailable;
 
     if (normProvider === PAYMENT_PROVIDERS.RAZORPAY && typeof fetch === "function") {
       const startedAt = Date.now();
@@ -803,7 +804,25 @@ export class ShaivikPaymentsService {
         if (res.ok) {
           healthStatus = "HEALTHY";
           ok = true;
-          message = `Connected to Razorpay ${targetEnv} API successfully (${latencyMs} ms).`;
+          if (targetEnv === "LIVE") {
+            try {
+              const qrCheck = await fetch("https://api.razorpay.com/v1/payments/qr_codes?count=1", {
+                method: "GET",
+                headers: { Authorization: `Basic ${auth}` },
+                signal: AbortSignal.timeout(5000),
+              });
+              dynamicQrAvailable = qrCheck.ok;
+            } catch {
+              // Keep existing QR flag on transient probe failure
+            }
+          } else {
+            dynamicQrAvailable = false;
+          }
+          message = `Connected to Razorpay ${targetEnv} API successfully (${latencyMs} ms).${
+            targetEnv === "LIVE" && dynamicQrAvailable !== undefined
+              ? ` Dynamic QR: ${dynamicQrAvailable ? "Available" : "Unavailable"}.`
+              : ""
+          }`;
         } else if (res.status === 401 || res.status === 403) {
           healthStatus = "CONFIGURATION_ERROR";
           ok = false;
@@ -826,6 +845,7 @@ export class ShaivikPaymentsService {
         healthStatus,
         lastHealthCheckAt: new Date(),
         ...(latencyMs !== null ? { lastLatencyMs: latencyMs } : {}),
+        ...(dynamicQrAvailable !== undefined ? { dynamicQrAvailable } : {}),
       });
     }
     return {
@@ -1552,8 +1572,23 @@ export class ShaivikPaymentsService {
         merchantName: merchant?.displayName || merchant?.name || "Shaivik Pay",
         description: payment.description || `Payment ${payment.paymentId}`,
       });
+      if (
+        this.repo.updateProviderConfigById &&
+        providerConfig?.id &&
+        providerConfig.dynamicQrAvailable === false
+      ) {
+        await this.repo.updateProviderConfigById(providerConfig.id, {
+          dynamicQrAvailable: true,
+        });
+      }
     } catch (err) {
-      if (this.repo.updateProviderConfigById && providerConfig?.id) {
+      const errCode = String(err?.errorCode || "").toUpperCase();
+      const isTransient = ["PROVIDER_TIMEOUT", "PROVIDER_NETWORK_ERROR"].includes(errCode);
+      if (
+        !isTransient &&
+        this.repo.updateProviderConfigById &&
+        providerConfig?.id
+      ) {
         await this.repo.updateProviderConfigById(providerConfig.id, {
           dynamicQrAvailable: false,
         });
@@ -1972,29 +2007,31 @@ export class ShaivikPaymentsService {
               ? PAYMENT_STATUSES.PARTIALLY_REFUNDED
               : refundTargetPayment.status;
 
+        let updatedPayment = refundTargetPayment;
         if (canTransitionPaymentStatus(refundTargetPayment.status, nextStatus) && nextStatus !== refundTargetPayment.status) {
-          const updatedPayment = await this.transitionPaymentStatus(refundTargetPayment, nextStatus, {
+          updatedPayment = await this.transitionPaymentStatus(refundTargetPayment, nextStatus, {
             eventType: event.eventType,
             refundedAmount: totalRefunded,
             rawPayload: event.raw,
           });
-          if (
-            nextStatus === PAYMENT_STATUSES.REFUNDED &&
-            typeof this.onPaymentRefunded === "function"
-          ) {
-            try {
-              await this.onPaymentRefunded(updatedPayment, {
-                nextStatus,
-                source: "webhook",
-                cancelSubscription: true,
-              });
-            } catch (err) {
-              logPaymentEvent(
-                "payment.refund_hook_failed",
-                { paymentId: updatedPayment.paymentId, error: err?.message || "hook failed" },
-                "warn",
-              );
-            }
+        }
+        if (
+          nextStatus === PAYMENT_STATUSES.REFUNDED &&
+          !updatedPayment?.metadata?.subscriptionRevoked &&
+          typeof this.onPaymentRefunded === "function"
+        ) {
+          try {
+            await this.onPaymentRefunded(updatedPayment, {
+              nextStatus,
+              source: "webhook",
+              cancelSubscription: true,
+            });
+          } catch (err) {
+            logPaymentEvent(
+              "payment.refund_hook_failed",
+              { paymentId: updatedPayment.paymentId, error: err?.message || "hook failed" },
+              "warn",
+            );
           }
         }
       }

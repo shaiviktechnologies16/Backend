@@ -220,6 +220,10 @@ export class InvoiceService {
     razorpayPaymentId = null,
     planId = null,
     billingInterval = "MONTHLY",
+    skipLegacyPaymentOrderLookup = false,
+    amountOverride = null,
+    currencyOverride = null,
+    paymentDateOverride = null,
   }) {
     if (!organizationId) {
       throw new Error("Organization ID is required for invoice generation.");
@@ -231,7 +235,7 @@ export class InvoiceService {
 
     // 1. Fetch Payment Order record if ID/Razorpay IDs provided or query latest PAID payment order
     let paymentOrderRow = null;
-    if (paymentOrderId || razorpayOrderId || razorpayPaymentId) {
+    if (!skipLegacyPaymentOrderLookup && (paymentOrderId || razorpayOrderId || razorpayPaymentId)) {
       const poRes = await this.dataSource.query(
         `SELECT * FROM payment_orders 
          WHERE (id = $1::uuid OR (razorpay_order_id = $2 AND $2 IS NOT NULL) OR (razorpay_payment_id = $3 AND $3 IS NOT NULL))
@@ -241,7 +245,7 @@ export class InvoiceService {
       paymentOrderRow = poRes[0] || null;
     }
 
-    if (!paymentOrderRow && organizationId) {
+    if (!skipLegacyPaymentOrderLookup && !paymentOrderRow && organizationId) {
       const poRes = await this.dataSource.query(
         `SELECT * FROM payment_orders 
          WHERE organization_id = $1 
@@ -357,7 +361,14 @@ export class InvoiceService {
 
     // 6. Calculate Order Amounts
     let totalPaid = 0;
-    if (paymentOrderRow && paymentOrderRow.amount != null) {
+    if (
+      amountOverride !== null &&
+      amountOverride !== undefined &&
+      Number.isFinite(Number(amountOverride)) &&
+      Number(amountOverride) >= 0
+    ) {
+      totalPaid = Number(amountOverride);
+    } else if (paymentOrderRow && paymentOrderRow.amount != null) {
       totalPaid = Number(paymentOrderRow.amount) / 100;
     } else {
       let unitPrice = Number(orgRow.price_monthly ?? 0);
@@ -382,7 +393,7 @@ export class InvoiceService {
     const unitPrice = totalPaid;
     const discount = 0;
     const tax = 0;
-    const currency = orgRow.currency || "INR";
+    const currency = String(currencyOverride || orgRow.currency || "INR").toUpperCase();
     const currencySymbol =
       currency === "USD" ? "$" : currency === "EUR" ? "€" : "₹";
 
@@ -403,9 +414,11 @@ export class InvoiceService {
     const invoiceNumber = `INV-${dateStr}-${seq}`;
 
     // Dates
-    const paymentDate = paymentOrderRow?.created_at
-      ? new Date(paymentOrderRow.created_at)
-      : new Date();
+    const paymentDate = paymentDateOverride
+      ? new Date(paymentDateOverride)
+      : paymentOrderRow?.created_at
+        ? new Date(paymentOrderRow.created_at)
+        : new Date();
     const startDate = subRow.current_period_start
       ? new Date(subRow.current_period_start)
       : new Date();

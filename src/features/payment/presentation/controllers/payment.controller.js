@@ -254,6 +254,28 @@ export class PaymentController {
         },
       });
 
+      if (this.invoiceService?.generateAndDeliverInvoice) {
+        this.invoiceService
+          .generateAndDeliverInvoice({
+            organizationId,
+            paymentOrderId: null,
+            razorpayOrderId: payment.providerOrderId || null,
+            razorpayPaymentId: payment.providerPaymentId || payment.paymentId,
+            planId,
+            billingInterval,
+            skipLegacyPaymentOrderLookup: true,
+            amountOverride: Number(payment.amount),
+            currencyOverride: payment.currency || "INR",
+            paymentDateOverride: payment.paidAt || payment.updatedAt || new Date(),
+          })
+          .catch((err) => {
+            console.error(
+              "[SHAIVIK PAY INVOICE GENERATION ERROR]",
+              err?.message || err,
+            );
+          });
+      }
+
       return res.json({
         success: true,
         data: {
