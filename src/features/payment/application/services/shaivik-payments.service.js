@@ -77,6 +77,7 @@ export class ShaivikPaymentsService {
     httpFetch = globalThis.fetch,
     securityAlerts = null,
     onPaymentSuccess = null,
+    onPaymentRefunded = null,
   }) {
     this.repo = repository;
     this.providerFactory = providerFactory;
@@ -91,6 +92,7 @@ export class ShaivikPaymentsService {
     this.httpFetch = httpFetch;
     this.securityAlerts = securityAlerts || new PaymentSecurityAlertService();
     this.onPaymentSuccess = onPaymentSuccess;
+    this.onPaymentRefunded = onPaymentRefunded;
     this.router = new UpiProviderRouter({
       repository,
       providerFactory,
@@ -1971,11 +1973,29 @@ export class ShaivikPaymentsService {
               : refundTargetPayment.status;
 
         if (canTransitionPaymentStatus(refundTargetPayment.status, nextStatus) && nextStatus !== refundTargetPayment.status) {
-          await this.transitionPaymentStatus(refundTargetPayment, nextStatus, {
+          const updatedPayment = await this.transitionPaymentStatus(refundTargetPayment, nextStatus, {
             eventType: event.eventType,
             refundedAmount: totalRefunded,
             rawPayload: event.raw,
           });
+          if (
+            nextStatus === PAYMENT_STATUSES.REFUNDED &&
+            typeof this.onPaymentRefunded === "function"
+          ) {
+            try {
+              await this.onPaymentRefunded(updatedPayment, {
+                nextStatus,
+                source: "webhook",
+                cancelSubscription: true,
+              });
+            } catch (err) {
+              logPaymentEvent(
+                "payment.refund_hook_failed",
+                { paymentId: updatedPayment.paymentId, error: err?.message || "hook failed" },
+                "warn",
+              );
+            }
+          }
         }
       }
 
@@ -2249,6 +2269,7 @@ export class ShaivikPaymentsService {
     idempotencyKey = null,
     requestedBy = "api",
     applicationIdScope = null,
+    cancelSubscription = undefined,
   }) {
     const payment = await this.repo.findPaymentByPublicId(paymentId);
     if (!payment || (applicationIdScope && payment.applicationId !== applicationIdScope)) {
@@ -2366,11 +2387,32 @@ export class ShaivikPaymentsService {
         ? PAYMENT_STATUSES.REFUNDED
         : PAYMENT_STATUSES.PARTIALLY_REFUNDED;
 
-    await this.transitionPaymentStatus(payment, nextStatus, {
+    const updatedAfterRefund = await this.transitionPaymentStatus(payment, nextStatus, {
       eventType: nextStatus === PAYMENT_STATUSES.REFUNDED ? "payment.refunded" : "payment.partially_refunded",
       refundedAmount: newRefundedTotal,
       rawPayload: providerRefund.raw || null,
     });
+
+    const shouldCancelSubscription =
+      cancelSubscription === true ||
+      (cancelSubscription === undefined && nextStatus === PAYMENT_STATUSES.REFUNDED);
+
+    if (shouldCancelSubscription && typeof this.onPaymentRefunded === "function") {
+      try {
+        await this.onPaymentRefunded(updatedAfterRefund, {
+          refund,
+          nextStatus,
+          source: "admin_refund",
+          cancelSubscription: shouldCancelSubscription,
+        });
+      } catch (err) {
+        logPaymentEvent(
+          "payment.refund_hook_failed",
+          { paymentId: updatedAfterRefund.paymentId, error: err?.message || "hook failed" },
+          "warn",
+        );
+      }
+    }
 
     logPaymentEvent("refund.confirmed", {
       paymentId: payment.paymentId,

@@ -733,6 +733,95 @@ export class EntitlementService {
     return this.getEntitlements(organizationId);
   }
 
+  async revokeSubscriptionForRefund({ organizationId, planId = null }) {
+    if (!organizationId) {
+      throw new AppError(
+        "Organization ID is required.",
+        400,
+        "INVALID_ORGANIZATION_ID",
+      );
+    }
+
+    let revoked = false;
+    let freePlanCode = "FREE";
+
+    await this.dataSource.transaction(async (manager) => {
+      const freePlanRows = await manager.query(
+        `
+        SELECT id, code
+        FROM plans
+        WHERE code = 'FREE' OR is_default = true
+        ORDER BY (code = 'FREE') DESC
+        LIMIT 1
+        `,
+      );
+      if (freePlanRows.length === 0) {
+        throw new AppError(
+          "Default FREE plan not found.",
+          500,
+          "FREE_PLAN_NOT_FOUND",
+        );
+      }
+      const freePlan = freePlanRows[0];
+      freePlanCode = freePlan.code || "FREE";
+
+      const currentRows = await manager.query(
+        `
+        SELECT plan_id, status
+        FROM subscriptions
+        WHERE organization_id = $1
+        LIMIT 1
+        `,
+        [organizationId],
+      );
+      const currentSub = currentRows[0];
+
+      // Only revoke if the organization is still on the refunded plan
+      if (planId && currentSub?.plan_id && currentSub.plan_id !== planId) {
+        return;
+      }
+
+      if (currentSub?.plan_id === freePlan.id) {
+        return;
+      }
+
+      await manager.query(
+        "UPDATE organizations SET plan_id = $1 WHERE id = $2",
+        [freePlan.id, organizationId],
+      );
+      await manager.query(
+        `
+        INSERT INTO subscriptions (organization_id, plan_id, status, billing_interval, current_period_start, current_period_end)
+        VALUES ($1, $2, 'ACTIVE', 'MONTHLY', CURRENT_TIMESTAMP, NULL)
+        ON CONFLICT (organization_id) DO UPDATE SET
+          plan_id = EXCLUDED.plan_id,
+          status = 'ACTIVE',
+          billing_interval = 'MONTHLY',
+          current_period_start = CURRENT_TIMESTAMP,
+          current_period_end = NULL,
+          updated_at = CURRENT_TIMESTAMP
+        `,
+        [organizationId, freePlan.id],
+      );
+      revoked = true;
+    });
+
+    if (revoked && this.organizationModelEntitlementService) {
+      try {
+        await this.organizationModelEntitlementService.syncOrganizationModelEntitlements(
+          { organizationId, planCode: freePlanCode },
+        );
+      } catch (err) {
+        console.error(
+          "Failed to sync AI model entitlements after refund revocation:",
+          err?.message || err,
+        );
+      }
+    }
+
+    return { revoked, planCode: freePlanCode };
+  }
+
   async resetDevSubscription(organizationId) {
     const isDevEnv =
       process.env.NODE_ENV === "development" ||

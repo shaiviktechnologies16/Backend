@@ -110,6 +110,11 @@ export class ShaivikPaymentsController {
         idempotencyKey,
         requestedBy,
         applicationIdScope: scope,
+        cancelSubscription: req.paymentApp
+          ? undefined
+          : typeof req.body?.cancelSubscription === "boolean"
+            ? req.body.cancelSubscription
+            : undefined,
       });
       res.status(result.duplicate ? 200 : 201).json({ success: true, data: result });
     } catch (err) {

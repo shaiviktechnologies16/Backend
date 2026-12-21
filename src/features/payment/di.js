@@ -79,6 +79,29 @@ export function createPaymentModule({
         },
       });
     },
+    onPaymentRefunded: async (payment) => {
+      if (
+        payment?.metadata?.source !== "workspace_subscription" ||
+        payment?.metadata?.subscriptionRevoked ||
+        !entitlementService?.revokeSubscriptionForRefund
+      ) {
+        return;
+      }
+      const { organizationId, planId = null } = payment.metadata;
+      if (!organizationId) return;
+      const result = await entitlementService.revokeSubscriptionForRefund({
+        organizationId,
+        planId,
+      });
+      await shaivikPaymentsRepository.updatePaymentByPublicId(payment.paymentId, {
+        metadata: {
+          ...payment.metadata,
+          subscriptionRevoked: true,
+          subscriptionRevokedAt: new Date().toISOString(),
+          subscriptionRevokedToPlan: result?.planCode || "FREE",
+        },
+      });
+    },
   });
   const paymentController = new PaymentController({
     createPaymentOrderUseCase,
