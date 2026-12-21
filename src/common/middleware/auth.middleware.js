@@ -51,6 +51,8 @@ export const authenticate = (userRepository, jwtService) => {
         id: user.id,
         email: user.email,
         platformRole: user.platformRole,
+        iat: payload.iat ?? null,
+        authTime: payload.authTime ?? payload.auth_time ?? payload.iat ?? null,
       };
 
       next();
