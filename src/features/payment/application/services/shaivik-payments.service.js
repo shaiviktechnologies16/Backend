@@ -564,6 +564,29 @@ export class ShaivikPaymentsService {
     const incomingKeyId = input.keyId || input.clientId || input.mid;
     const incomingKeySecret = input.keySecret || input.clientSecret || input.merchantKey;
 
+    // Validate Razorpay key prefix against environment (validation only, never source of truth)
+    if (
+      normalizedProvider === PAYMENT_PROVIDERS.RAZORPAY &&
+      incomingKeyId &&
+      !String(incomingKeyId).includes("••••")
+    ) {
+      const trimmedKey = String(incomingKeyId).trim();
+      if (environment === "LIVE" && trimmedKey.startsWith("rzp_test_")) {
+        throw new AppError(
+          "Cannot configure a LIVE Razorpay provider with a TEST key (rzp_test_*).",
+          400,
+          "PROVIDER_CREDENTIAL_ENVIRONMENT_MISMATCH",
+        );
+      }
+      if (environment === "TEST" && trimmedKey.startsWith("rzp_live_")) {
+        throw new AppError(
+          "Cannot configure a TEST Razorpay provider with a LIVE key (rzp_live_*).",
+          400,
+          "PROVIDER_CREDENTIAL_ENVIRONMENT_MISMATCH",
+        );
+      }
+    }
+
     if (incomingKeyId && !String(incomingKeyId).includes("••••")) {
       patch.keyIdEncrypted = this.encryption.encrypt(String(incomingKeyId).trim());
       patch.keyIdMasked = maskSecret(String(incomingKeyId).trim());
@@ -650,6 +673,7 @@ export class ShaivikPaymentsService {
     const cfg = await this.repo.findProviderConfig({
       applicationId,
       provider: normProvider,
+      environment: app.environment,
     });
     if (!cfg) throw new AppError("Provider is not configured.", 404, "PROVIDER_NOT_FOUND");
 
@@ -708,6 +732,7 @@ export class ShaivikPaymentsService {
     const cfg = await this.repo.findProviderConfig({
       applicationId,
       provider: normProvider,
+      environment: app.environment,
     });
     if (!cfg) {
       return { provider: normProvider, healthStatus: "NOT_CONFIGURED", ok: false, message: "Provider is not configured." };
@@ -902,10 +927,19 @@ export class ShaivikPaymentsService {
       throw new AppError("Merchant account is disabled.", 403, "MERCHANT_DISABLED");
     }
 
+    const expectedEnv = String(application.environment || "").trim().toUpperCase();
+    if (!["TEST", "LIVE"].includes(expectedEnv)) {
+      throw new AppError(
+        "Payment application environment is not configured.",
+        400,
+        "PAYMENT_ENVIRONMENT_NOT_CONFIGURED",
+      );
+    }
+
     const candidates = await this.router.getCandidateConfigs(application);
     if (!candidates.length) {
       throw new AppError(
-        "No active payment provider is configured for this application.",
+        `No active ${expectedEnv} payment provider is configured for this application.`,
         400,
         "PROVIDER_DISABLED",
       );
@@ -923,6 +957,24 @@ export class ShaivikPaymentsService {
 
     for (let idx = 0; idx < candidates.length; idx += 1) {
       const candidate = candidates[idx];
+      if (String(candidate.environment || "").trim().toUpperCase() !== expectedEnv) {
+        logPaymentEvent(
+          "payment.provider_environment_mismatch",
+          {
+            paymentId,
+            applicationId: application.id,
+            expectedEnvironment: expectedEnv,
+            providerConfigId: candidate.id,
+            providerEnvironment: candidate.environment,
+          },
+          "error",
+        );
+        throw new AppError(
+          "Provider configuration environment does not match the payment environment.",
+          409,
+          "PROVIDER_ENVIRONMENT_MISMATCH",
+        );
+      }
       const attemptNumber = idx + 1;
       const startedAt = Date.now();
       const adapter = this.#getProviderInstance(candidate);
@@ -1029,7 +1081,7 @@ export class ShaivikPaymentsService {
       paymentId,
       merchantId: application.merchantId,
       applicationId: application.id,
-      environment: application.environment,
+      environment: expectedEnv,
       referenceId,
       idempotencyKey: normalizedIdemKey,
       idempotencyPayloadHash: normalizedIdemKey ? payloadHash : null,

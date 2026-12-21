@@ -123,6 +123,25 @@ export class PaymentController {
 
       const user = req.context?.user || req.user || {};
       const referenceId = `sub_${organizationId.slice(0, 8)}_${Date.now()}`;
+      // Only forward caller return URLs when their origin is allowed by the app
+      const allowedOrigins = Array.isArray(activeApp.allowedOrigins)
+        ? activeApp.allowedOrigins.map((o) => {
+            try { return new URL(o).origin.toLowerCase(); } catch { return ""; }
+          }).filter(Boolean)
+        : [];
+      const isAllowedReturn = (raw) => {
+        if (!raw) return false;
+        try {
+          const parsed = new URL(raw);
+          if (activeApp.environment === "LIVE" && parsed.protocol !== "https:") return false;
+          return allowedOrigins.includes(parsed.origin.toLowerCase());
+        } catch {
+          return false;
+        }
+      };
+      const safeSuccessUrl = isAllowedReturn(successUrl) ? successUrl : undefined;
+      const safeFailureUrl = isAllowedReturn(failureUrl) ? failureUrl : undefined;
+
       const result = await this.shaivikPaymentsService.createPayment({
         application: activeApp,
         input: {
@@ -135,8 +154,8 @@ export class PaymentController {
             name: user.name || undefined,
             email: user.email || undefined,
           },
-          successUrl: successUrl || undefined,
-          failureUrl: failureUrl || undefined,
+          successUrl: safeSuccessUrl,
+          failureUrl: safeFailureUrl,
           metadata: {
             source: "workspace_subscription",
             organizationId,

@@ -79,19 +79,26 @@ export class UpiProviderRouter {
   }
 
   async getCandidateConfigs(application) {
+    const appEnv = String(application?.environment || "").trim().toUpperCase();
+    if (!["TEST", "LIVE"].includes(appEnv)) {
+      throw new AppError(
+        "Payment application environment is not configured.",
+        400,
+        "PAYMENT_ENVIRONMENT_NOT_CONFIGURED",
+      );
+    }
+
     const all = await this.repo.listProviderConfigs({ applicationId: application.id });
-    const appEnv = String(application.environment || "TEST").toUpperCase();
     const envMatched = all.filter(
-      (c) => String(c.environment || "TEST").toUpperCase() === appEnv,
+      (c) => String(c.environment || "").trim().toUpperCase() === appEnv,
     );
     const routingMode = String(application.routingMode || "PRIORITY").toUpperCase();
 
     if (routingMode === "FIXED" && application.fixedProvider) {
       const target = normalizeProviderName(application.fixedProvider);
-      const match = envMatched.filter(
+      return envMatched.filter(
         (c) => normalizeProviderName(c.provider) === target && this.isConfigUsable(c),
       );
-      return match;
     }
 
     // PRIORITY mode (future SMART mode will slot in here)
@@ -114,6 +121,13 @@ export class UpiProviderRouter {
       );
     }
     const chosen = candidates[0];
+    if (String(chosen.environment || "").toUpperCase() !== String(application.environment || "").toUpperCase()) {
+      throw new AppError(
+        "Selected provider configuration does not match the application environment.",
+        409,
+        "PROVIDER_ENVIRONMENT_MISMATCH",
+      );
+    }
     return {
       config: chosen,
       adapter: this.createAdapterFromConfig(chosen),
@@ -122,42 +136,71 @@ export class UpiProviderRouter {
   }
 
   createAdapterFromConfig(cfg) {
+    const env = String(cfg?.environment || "").trim().toUpperCase();
+    if (!["TEST", "LIVE"].includes(env)) {
+      throw new AppError(
+        "Provider configuration environment is not configured.",
+        400,
+        "PAYMENT_ENVIRONMENT_NOT_CONFIGURED",
+      );
+    }
     const credentials = this.decryptCredentials(cfg);
     return this.providerFactory.create({
       provider: cfg.provider,
       credentials,
-      environment: cfg.environment || "TEST",
+      environment: env,
     });
   }
 
   /**
-   * Resolves the EXACT provider locked to an existing payment (for refunds, status checks,
-   * reconciliation, and active UPI intent calls). Never switches providers.
+   * Resolves the EXACT provider AND environment locked to an existing payment
+   * (for refunds, status checks, reconciliation, and active UPI intent calls).
+   * Never switches providers or crosses TEST/LIVE boundaries.
    */
   async resolveLockedProvider(payment) {
+    const expectedEnv = String(payment?.environment || "").trim().toUpperCase();
+    if (!["TEST", "LIVE"].includes(expectedEnv)) {
+      throw new AppError(
+        "Payment environment is not configured.",
+        400,
+        "PAYMENT_ENVIRONMENT_NOT_CONFIGURED",
+      );
+    }
+
     const targetProvider = normalizeProviderName(payment.selectedProvider || payment.provider);
     const cfg = await this.repo.findProviderConfig({
       applicationId: payment.applicationId,
       provider: targetProvider,
+      environment: expectedEnv,
     });
+
     if (!cfg) {
       if (payment.selectedProvider) {
         throw new AppError(
-          `Locked provider ${targetProvider} is not configured for this application.`,
+          `Locked provider ${targetProvider} (${expectedEnv}) is not configured for this application.`,
           400,
           "PROVIDER_DISABLED",
         );
       }
       const primary = await this.repo.findPrimaryProviderConfig(payment.applicationId);
-      if (!primary) {
+      if (!primary || String(primary.environment || "").toUpperCase() !== expectedEnv) {
         throw new AppError(
-          `Provider ${targetProvider} is not configured for this application.`,
+          `Provider ${targetProvider} (${expectedEnv}) is not configured for this application.`,
           400,
           "PROVIDER_DISABLED",
         );
       }
       return { config: primary, adapter: this.createAdapterFromConfig(primary) };
     }
+
+    if (String(cfg.environment || "").trim().toUpperCase() !== expectedEnv) {
+      throw new AppError(
+        "Provider configuration environment does not match the payment environment.",
+        409,
+        "PROVIDER_ENVIRONMENT_MISMATCH",
+      );
+    }
+
     return { config: cfg, adapter: this.createAdapterFromConfig(cfg) };
   }
 }

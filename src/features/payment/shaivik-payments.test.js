@@ -293,12 +293,13 @@ async function seedMerchantApp(env, overrides = {}) {
     isActive: overrides.isActive !== false,
   });
   if (overrides.withProvider !== false) {
+    const seedEnv = overrides.environment || "TEST";
     await env.service.configureProvider({
       applicationId: application.id,
       provider: "RAZORPAY",
       input: {
-        environment: overrides.environment || "TEST",
-        keyId: "rzp_test_abc",
+        environment: seedEnv,
+        keyId: seedEnv === "LIVE" ? "rzp_live_abc" : "rzp_test_abc",
         keySecret: "rzp_sec_xyz",
         webhookSecret: "whsec_test_123456",
         enabledMethods: ["UPI", "CARD", "NETBANKING"],
@@ -1284,4 +1285,75 @@ test("Razorpay TEST disables real QR scanning, supports authoritative test simul
     () => env.service.simulateTestPayment(pLive.paymentId, "SUCCESS"),
     (err) => err.errorCode === "TEST_SIMULATION_FORBIDDEN",
   );
+});
+
+test("strict environment isolation validates Razorpay key prefixes, blocks cross-env selection, and locks refund/reconcile", async () => {
+  const env = createInMemoryEnv();
+  const m = await env.service.createMerchant({ name: "Env Isolation" });
+  const { application } = await env.service.createApplication({
+    merchantId: m.id,
+    name: "Dual Env App",
+    environment: "TEST",
+    allowedOrigins: ["https://client.com"],
+  });
+
+  // Key prefix mismatch rejected
+  await assert.rejects(
+    () => env.service.configureProvider({
+      applicationId: application.id,
+      provider: "RAZORPAY",
+      input: { environment: "LIVE", keyId: "rzp_test_wrong", keySecret: "sec_1", isActive: true },
+    }),
+    (err) => err.errorCode === "PROVIDER_CREDENTIAL_ENVIRONMENT_MISMATCH",
+  );
+  await assert.rejects(
+    () => env.service.configureProvider({
+      applicationId: application.id,
+      provider: "RAZORPAY",
+      input: { environment: "TEST", keyId: "rzp_live_wrong", keySecret: "sec_1", isActive: true },
+    }),
+    (err) => err.errorCode === "PROVIDER_CREDENTIAL_ENVIRONMENT_MISMATCH",
+  );
+
+  // Configure BOTH TEST (priority 1) and LIVE (priority 2) on the same app
+  await env.service.configureProvider({
+    applicationId: application.id,
+    provider: "RAZORPAY",
+    input: { environment: "TEST", keyId: "rzp_test_ok", keySecret: "sec_t", priority: 1, isActive: true },
+  });
+  await env.service.configureProvider({
+    applicationId: application.id,
+    provider: "RAZORPAY",
+    input: { environment: "LIVE", keyId: "rzp_live_ok", keySecret: "sec_l", priority: 2, isActive: true },
+  });
+
+  // Router selects strictly matching environment
+  const testCands = await env.service.router.getCandidateConfigs({ ...application, environment: "TEST" });
+  assert.equal(testCands.length, 1);
+  assert.equal(testCands[0].environment, "TEST");
+
+  const liveCands = await env.service.router.getCandidateConfigs({ ...application, environment: "LIVE" });
+  assert.equal(liveCands.length, 1);
+  assert.equal(liveCands[0].environment, "LIVE");
+
+  // Missing environment throws PAYMENT_ENVIRONMENT_NOT_CONFIGURED
+  await assert.rejects(
+    () => env.service.router.getCandidateConfigs({ ...application, environment: "" }),
+    (err) => err.errorCode === "PAYMENT_ENVIRONMENT_NOT_CONFIGURED",
+  );
+
+  // Existing TEST payment stays locked to TEST even after app switches to LIVE
+  const pTest = await env.service.createPayment({
+    application,
+    input: { amount: 100, referenceId: "STAY-TEST" },
+  });
+  const lockedTest = await env.service.router.resolveLockedProvider(await env.repo.findPaymentByPublicId(pTest.paymentId));
+  assert.equal(lockedTest.config.environment, "TEST");
+
+  const pLive = await env.service.createPayment({
+    application: { ...application, environment: "LIVE" },
+    input: { amount: 200, referenceId: "GO-LIVE" },
+  });
+  const lockedLive = await env.service.router.resolveLockedProvider(await env.repo.findPaymentByPublicId(pLive.paymentId));
+  assert.equal(lockedLive.config.environment, "LIVE");
 });
