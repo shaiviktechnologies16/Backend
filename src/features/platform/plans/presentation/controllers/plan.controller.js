@@ -243,37 +243,39 @@ export class PlanController {
         });
       }
 
-      if (!invoice.pdf_path) {
-        return res.status(404).json({
-          success: false,
-          error: {
-            code: "FILE_NOT_FOUND",
-            message: "Invoice PDF path not recorded.",
-          },
-        });
+      let pdfBuffer = null;
+      const fullPath = invoice.pdf_path
+        ? path.resolve(process.cwd(), invoice.pdf_path.replace(/^\//, ""))
+        : null;
+
+      if (fullPath && fs.existsSync(fullPath)) {
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${invoice.invoice_number || "Invoice"}.pdf"`,
+        );
+        fs.createReadStream(fullPath).pipe(res);
+        return;
       }
 
-      const fullPath = path.resolve(
-        process.cwd(),
-        invoice.pdf_path.replace(/^\//, ""),
-      );
-
-      if (!fs.existsSync(fullPath)) {
-        return res.status(404).json({
-          success: false,
-          error: {
-            code: "FILE_NOT_FOUND",
-            message: "Invoice PDF file not found on server.",
-          },
-        });
+      if (typeof this.invoiceService.regeneratePdfForInvoice === "function") {
+        pdfBuffer = await this.invoiceService.regeneratePdfForInvoice(invoice);
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${invoice.invoice_number || "Invoice"}.pdf"`,
+        );
+        res.send(pdfBuffer);
+        return;
       }
 
-      res.setHeader("Content-Type", "application/pdf");
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="${invoice.invoice_number || "Invoice"}.pdf"`,
-      );
-      fs.createReadStream(fullPath).pipe(res);
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: "FILE_NOT_FOUND",
+          message: "Invoice PDF file not found on server.",
+        },
+      });
     } catch (error) {
       next(error);
     }

@@ -860,16 +860,16 @@ Thank you for choosing Shaivik Technologies.`;
 
     const invoiceRecord = invoices[0];
 
-    const fullPdfPath = path.resolve(
-      process.cwd(),
-      invoiceRecord.pdf_path.replace(/^\//, ""),
-    );
+    const fullPdfPath = invoiceRecord.pdf_path
+      ? path.resolve(process.cwd(), invoiceRecord.pdf_path.replace(/^\//, ""))
+      : null;
 
-    if (!fs.existsSync(fullPdfPath)) {
-      return { success: false, error: "Invoice PDF file not found on server." };
+    let pdfBuffer;
+    if (fullPdfPath && fs.existsSync(fullPdfPath)) {
+      pdfBuffer = fs.readFileSync(fullPdfPath);
+    } else {
+      pdfBuffer = await this.regeneratePdfForInvoice(invoiceRecord);
     }
-
-    const pdfBuffer = fs.readFileSync(fullPdfPath);
     const pdfFileName = `${invoiceRecord.invoice_number}.pdf`;
 
     const orgRes = await this.dataSource.query(
