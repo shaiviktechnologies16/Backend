@@ -57,8 +57,8 @@ export function createPaymentModule({
       }
       const { organizationId, planId, billingInterval = "MONTHLY" } = payment.metadata;
       if (!organizationId || !planId) return;
-      if (entitlementService.changeSubscriptionForPayment) {
-        await entitlementService.changeSubscriptionForPayment(
+      if (entitlementService.changeSubscriptionForShaivikPayment) {
+        await entitlementService.changeSubscriptionForShaivikPayment(
           payment.id,
           organizationId,
           planId,

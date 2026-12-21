@@ -2278,7 +2278,9 @@ export class ShaivikPaymentsService {
     const totalAmount = roundMoney(payment.amount);
     const alreadyRefunded = roundMoney(payment.refundedAmount || 0);
     const remaining = roundMoney(totalAmount - alreadyRefunded);
-    const refundAmount = amount !== undefined ? roundMoney(amount) : remaining;
+    const hasExplicitAmount =
+      amount !== undefined && amount !== null && String(amount).trim() !== "";
+    const refundAmount = hasExplicitAmount ? roundMoney(amount) : remaining;
 
     if (!Number.isFinite(refundAmount) || refundAmount <= 0 || refundAmount > remaining) {
       throw new AppError(
@@ -2304,13 +2306,42 @@ export class ShaivikPaymentsService {
       amount: refundAmount,
     });
 
-    const providerRefund = await provider.refund({
-      providerOrderId: payment.providerOrderId,
-      providerPaymentId: payment.providerPaymentId,
-      amount: refundAmount,
-      currency: payment.currency,
-      reason: reason || "Customer requested refund",
-    });
+    let providerRefund;
+    try {
+      providerRefund = await provider.refund({
+        providerOrderId: payment.providerOrderId,
+        providerPaymentId: payment.providerPaymentId,
+        amount: refundAmount,
+        currency: payment.currency,
+        reason: reason || "Customer requested refund",
+      });
+    } catch (err) {
+      logPaymentEvent(
+        "refund.failed",
+        {
+          paymentId: payment.paymentId,
+          merchantId: payment.merchantId,
+          applicationId: payment.applicationId,
+          provider: payment.selectedProvider || payment.provider,
+          amount: refundAmount,
+          error: err?.message || "Provider refund failed",
+        },
+        "warn",
+      );
+      await this.#audit(PAYMENT_AUDIT_ACTIONS.REFUND_FAILED, {
+        actorUserId: requestedBy,
+        merchantId: payment.merchantId,
+        applicationId: payment.applicationId,
+        paymentId: payment.paymentId,
+        metadata: {
+          provider: payment.selectedProvider || payment.provider,
+          amount: refundAmount,
+          errorCode: err?.errorCode || err?.code || "PROVIDER_REFUND_FAILED",
+          reason: err?.message || "Provider refund failed",
+        },
+      });
+      throw err;
+    }
 
     const refund = await this.repo.createRefund({
       refundId: generateRefundId(),

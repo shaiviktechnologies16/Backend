@@ -231,8 +231,8 @@ export class PaymentController {
 
       const { planId, billingInterval = "MONTHLY" } = payment.metadata;
       let updatedEntitlements = null;
-      if (this.entitlementService.changeSubscriptionForPayment) {
-        updatedEntitlements = await this.entitlementService.changeSubscriptionForPayment(
+      if (this.entitlementService.changeSubscriptionForShaivikPayment) {
+        updatedEntitlements = await this.entitlementService.changeSubscriptionForShaivikPayment(
           payment.id,
           organizationId,
           planId,

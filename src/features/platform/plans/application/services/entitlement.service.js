@@ -585,6 +585,43 @@ export class EntitlementService {
     targetPlanId,
     billingInterval = "MONTHLY",
   ) {
+    return this.#changeSubscriptionForClaimedPayment(
+      paymentOrderId,
+      organizationId,
+      targetPlanId,
+      billingInterval,
+      {
+        claimTable: "payment_entitlement_applications",
+        claimColumn: "payment_order_id",
+      },
+    );
+  }
+
+  async changeSubscriptionForShaivikPayment(
+    paymentId,
+    organizationId,
+    targetPlanId,
+    billingInterval = "MONTHLY",
+  ) {
+    return this.#changeSubscriptionForClaimedPayment(
+      paymentId,
+      organizationId,
+      targetPlanId,
+      billingInterval,
+      {
+        claimTable: "shaivik_payment_entitlement_applications",
+        claimColumn: "payment_id",
+      },
+    );
+  }
+
+  async #changeSubscriptionForClaimedPayment(
+    paymentRefId,
+    organizationId,
+    targetPlanId,
+    billingInterval = "MONTHLY",
+    { claimTable, claimColumn },
+  ) {
     let planCode = null;
 
     await this.dataSource.transaction(async (manager) => {
@@ -592,12 +629,12 @@ export class EntitlementService {
       // Concurrent webhook and browser verification requests therefore apply it once.
       const claimed = await manager.query(
         `
-        INSERT INTO payment_entitlement_applications (payment_order_id)
+        INSERT INTO ${claimTable} (${claimColumn})
         VALUES ($1)
-        ON CONFLICT (payment_order_id) DO NOTHING
-        RETURNING payment_order_id
+        ON CONFLICT (${claimColumn}) DO NOTHING
+        RETURNING ${claimColumn}
         `,
-        [paymentOrderId],
+        [paymentRefId],
       );
       if (claimed.length === 0) return;
 
