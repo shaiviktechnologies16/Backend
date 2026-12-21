@@ -4,11 +4,16 @@ import app from "./app.js";
 import { appConfig } from "./config/index.js";
 import { AppDataSource, registerPoolDiagnostics } from "./database/datasource.js";
 import { connectRedis, redisClient } from "./infrastructure/redis/redis.client.js";
-import { dailyClosureScheduler, organizationBackupScheduler } from "./container/services.js";
+import {
+  dailyClosureScheduler,
+  organizationBackupScheduler,
+  paymentWebhookRetryScheduler,
+} from "./container/services.js";
 import {
   initializeWorkspaceRealtimePubSub,
   shutdownWorkspaceRealtimePubSub,
 } from "./common/utils/workspace-event-emitter.js";
+import { validatePaymentEnvironment } from "./features/payment/infrastructure/services/payment-env-validator.js";
 
 const { port, name, version } = appConfig;
 
@@ -51,6 +56,11 @@ function validateProductionEnvironment() {
   ).trim();
   if (webhookSecret.length < 32 || looksLikePlaceholder(webhookSecret)) {
     missing.push("RAZORPAY_WEBHOOK_SECRET (must be at least 32 characters)");
+  }
+
+  const paymentEnv = validatePaymentEnvironment(process.env);
+  if (!paymentEnv.ok) {
+    missing.push(...paymentEnv.errors);
   }
 
   const evolutionWebhookSecret = String(
@@ -213,6 +223,13 @@ async function bootstrap() {
           console.warn("⚠️ Failed to start organization backup scheduler:", schedErr?.message || schedErr);
         }
       }
+      if (process.env.ENABLE_PAYMENT_WEBHOOK_RETRY_SCHEDULER !== "false") {
+        try {
+          paymentWebhookRetryScheduler.start();
+        } catch (schedErr) {
+          console.warn("⚠️ Failed to start payment webhook retry scheduler:", schedErr?.message || schedErr);
+        }
+      }
     });
 
     const gracefulShutdown = async (signal) => {
@@ -227,6 +244,7 @@ async function bootstrap() {
             dailyClosureScheduler.stop();
           }
           organizationBackupScheduler?.stop?.();
+          paymentWebhookRetryScheduler?.stop?.();
           await shutdownWorkspaceRealtimePubSub();
           if (redisClient?.isOpen) {
             await redisClient.quit();

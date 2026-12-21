@@ -18,6 +18,8 @@ import createAgentRoutes from "./features/agent/presentation/routes/agent.routes
 import createProfileRoutes from "./features/profile/presentation/routes/profile.routes.js";
 import createAdminRoutes from "./features/admin/presentation/routes/admin.routes.js";
 import { createAdminAuthRoutes } from "./features/admin/admin-auth/presentation/routes/admin-auth.routes.js";
+import { createAdminTwoFactorRoutes } from "./features/admin/admin-auth/presentation/routes/admin-two-factor.routes.js";
+import { AdminTwoFactorService } from "./features/admin/admin-auth/application/services/admin-two-factor.service.js";
 import { authenticate } from "./common/middleware/auth.middleware.js";
 import createOrganizationInvitationRoutes from "./features/organization-invitations/presentation/routes/organization-invitation.routes.js";
 import { requirePlatformRole } from "./features/admin/presentation/middleware/require-platform-role.middleware.js";
@@ -57,6 +59,11 @@ import { createProjectAnalyticsRoutes } from "./features/analytics/presentation/
 import { createPublicAnalyticsRoutes } from "./features/analytics/presentation/routes/public-analytics.routes.js";
 import { createPlanRoutes } from "./features/platform/plans/presentation/routes/plan.routes.js";
 import { createPaymentRoutes } from "./features/payment/presentation/routes/payment.routes.js";
+import {
+  createShaivikPaymentsRoutes,
+  createPaymentWebhookRoutes,
+  createPlatformPaymentsRoutes,
+} from "./features/payment/presentation/routes/shaivik-payments.routes.js";
 import {
   createPaymentOrderValidator,
   verifyPaymentValidator,
@@ -266,6 +273,10 @@ app.use(
   "/api/v1/payments/webhook",
   express.raw({ type: "application/json", limit: "1mb" }),
 );
+app.use(
+  "/api/v1/payment-webhooks",
+  express.raw({ type: "application/json", limit: "1mb" }),
+);
 
 // Global body parser with strict 100kb limit for general application security.
 // Routes handling large payloads (such as TTS routes for reference audio) use route-specific parsers.
@@ -273,6 +284,7 @@ app.use((req, res, next) => {
   const url = req.originalUrl || req.url || req.path || "";
   if (
     url.startsWith("/api/v1/payments/webhook") ||
+    url.startsWith("/api/v1/payment-webhooks") ||
     url.startsWith("/api/v1/tts") ||
     url.startsWith("/api/v1/public/tts") ||
     url.startsWith("/api/public/tts") ||
@@ -283,19 +295,53 @@ app.use((req, res, next) => {
   return express.json()(req, res, next);
 });
 app.use((req, res, next) => {
+  const reqUrl = req.originalUrl || req.url || "";
   if (
-    (req.originalUrl || req.url || "").startsWith("/api/v1/payments/webhook")
+    reqUrl.startsWith("/api/v1/payments/webhook") ||
+    reqUrl.startsWith("/api/v1/payment-webhooks")
   ) {
     return next();
   }
   return sanitizeRequestBodyMiddleware(req, res, next);
 });
 
+// Provider-independent payment webhook endpoints (raw body preserved for HMAC)
+app.use(
+  "/api/v1/payment-webhooks",
+  createPaymentWebhookRoutes({
+    controller: paymentModule.shaivikPaymentsController,
+  }),
+);
+
+// Unified Shaivik Payments API (mounted before legacy workspace routes so public
+// checkout/status endpoints and API-key endpoints are not blocked by workspace auth)
+app.use(
+  "/api/v1/payments",
+  createShaivikPaymentsRoutes({
+    controller: paymentModule.shaivikPaymentsController,
+    apiAuthMiddleware: paymentModule.paymentApiAuthMiddleware,
+  }),
+);
+
 app.use(
   "/api/v1/payments",
   createPaymentRoutes({
     paymentController: paymentModule.paymentController,
     middleware: contextModule.middlewares.workspaceContextMiddleware,
+  }),
+);
+
+// Platform Admin — Shaivik Payments Management
+app.use(
+  "/api/v1/platform/payments",
+  createPlatformPaymentsRoutes({
+    controller: paymentModule.shaivikPaymentsController,
+    middleware: [
+      authMiddleware,
+      requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+        PlatformRole.PLATFORM_ADMIN,
+      ]),
+    ],
   }),
 );
 
@@ -722,6 +768,19 @@ app.use(
     userRepository,
     jwtService,
     captchaMiddleware,
+  }),
+);
+
+const adminTwoFactorService = new AdminTwoFactorService({
+  dataSource: AppDataSource,
+  encryptionService: paymentModule.paymentEncryptionService,
+});
+
+app.use(
+  "/api/v1/admin/auth/2fa",
+  createAdminTwoFactorRoutes({
+    twoFactorService: adminTwoFactorService,
+    authMiddleware,
   }),
 );
 

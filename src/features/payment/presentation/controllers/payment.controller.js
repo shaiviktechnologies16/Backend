@@ -36,11 +36,218 @@ export class PaymentController {
     createPaymentOrderUseCase,
     verifyPaymentUseCase,
     handleRazorpayWebhookUseCase,
+    shaivikPaymentsService = null,
+    shaivikPaymentsRepository = null,
+    planRepository = null,
+    entitlementService = null,
+    invoiceService = null,
   }) {
     this.createPaymentOrderUseCase = createPaymentOrderUseCase;
     this.verifyPaymentUseCase = verifyPaymentUseCase;
     this.handleRazorpayWebhookUseCase = handleRazorpayWebhookUseCase;
+    this.shaivikPaymentsService = shaivikPaymentsService;
+    this.shaivikPaymentsRepository = shaivikPaymentsRepository;
+    this.planRepository = planRepository;
+    this.entitlementService = entitlementService;
+    this.invoiceService = invoiceService;
   }
+
+  /**
+   * Provider-independent Workspace subscription checkout via Shaivik Pay.
+   * Returns only { paymentId, status, amount, currency, checkoutUrl }.
+   */
+  createSubscriptionCheckout = async (req, res, next) => {
+    try {
+      const organizationId = resolveOrganizationId(req);
+      const { planId, billingInterval = "MONTHLY", successUrl, failureUrl } = req.body || {};
+
+      if (!planId) {
+        throw new AppError("Plan ID is required.", 400, "INVALID_PLAN_ID");
+      }
+      if (!this.planRepository || !this.shaivikPaymentsService || !this.shaivikPaymentsRepository) {
+        throw new AppError("Subscription checkout service is unavailable.", 503, "SERVICE_UNAVAILABLE");
+      }
+
+      const plan = await this.planRepository.findById(planId);
+      if (!plan) {
+        throw new AppError("Plan not found.", 404, "PLAN_NOT_FOUND");
+      }
+
+      if (this.entitlementService) {
+        const currentSubDetails =
+          await this.entitlementService.getSubscriptionWithPlan(organizationId);
+        const isCurrentPaidActive =
+          currentSubDetails?.subscription?.status === "ACTIVE" &&
+          currentSubDetails?.plan?.code !== "FREE";
+        if (isCurrentPaidActive) {
+          const PLAN_RANK = { FREE: 0, STARTER: 1, BUSINESS: 2, PREMIUM: 3 };
+          const currentRank =
+            PLAN_RANK[currentSubDetails?.plan?.code?.toUpperCase()] ??
+            currentSubDetails?.plan?.displayOrder ??
+            0;
+          const targetRank =
+            PLAN_RANK[plan.code?.toUpperCase()] ?? plan.displayOrder ?? 0;
+          if (targetRank < currentRank) {
+            throw new AppError(
+              "Plan downgrade is not permitted while an active higher-tier subscription is in effect.",
+              400,
+              "DOWNGRADE_RESTRICTED",
+            );
+          }
+        }
+      }
+
+      let price = Number(plan.priceMonthly ?? 0);
+      if (billingInterval === "YEARLY") {
+        price =
+          Number(plan.priceYearly ?? 0) ||
+          Math.round(Number(plan.priceMonthly ?? 0) * 12 * 0.8);
+      } else if (billingInterval === "QUARTERLY") {
+        price = Math.round(Number(plan.priceMonthly ?? 0) * 3 * 0.9);
+      }
+      if (!Number.isFinite(price) || price < 1) {
+        throw new AppError("Order amount must be at least ₹1.", 400, "INVALID_AMOUNT");
+      }
+
+      const apps = await this.shaivikPaymentsRepository.listApplications();
+      const activeApp =
+        apps.find((a) => a.isActive && a.name === "Shaivik AI Platform") ||
+        apps.find((a) => a.isActive);
+      if (!activeApp) {
+        throw new AppError(
+          "No active Shaivik Payments application is configured for platform subscriptions.",
+          503,
+          "PAYMENT_APP_NOT_CONFIGURED",
+        );
+      }
+
+      const user = req.context?.user || req.user || {};
+      const referenceId = `sub_${organizationId.slice(0, 8)}_${Date.now()}`;
+      const result = await this.shaivikPaymentsService.createPayment({
+        application: activeApp,
+        input: {
+          amount: price,
+          currency: (plan.currency || "INR").toUpperCase(),
+          paymentMethod: "UPI",
+          referenceId,
+          description: `${plan.name} (${billingInterval})`,
+          customer: {
+            name: user.name || undefined,
+            email: user.email || undefined,
+          },
+          successUrl: successUrl || undefined,
+          failureUrl: failureUrl || undefined,
+          metadata: {
+            source: "workspace_subscription",
+            organizationId,
+            planId: plan.id,
+            planName: plan.name,
+            billingInterval,
+          },
+        },
+      });
+
+      return res.status(result.duplicate ? 200 : 201).json({
+        success: true,
+        data: {
+          paymentId: result.paymentId,
+          status: result.status,
+          amount: result.amount,
+          currency: result.currency,
+          checkoutUrl: result.checkoutUrl,
+        },
+      });
+    } catch (error) {
+      return next(error);
+    }
+  };
+
+  /**
+   * Verifies backend-authoritative Shaivik payment status and activates subscription
+   * ONLY when payment.status === 'SUCCESS'.
+   */
+  confirmSubscriptionCheckout = async (req, res, next) => {
+    try {
+      const organizationId = resolveOrganizationId(req);
+      const paymentId = String(req.body?.paymentId || "").trim();
+      if (!paymentId) {
+        throw new AppError("paymentId is required.", 400, "MISSING_PAYMENT_ID");
+      }
+      if (!this.shaivikPaymentsRepository || !this.entitlementService) {
+        throw new AppError("Subscription activation service unavailable.", 503, "SERVICE_UNAVAILABLE");
+      }
+
+      const payment = await this.shaivikPaymentsRepository.findPaymentByPublicId(paymentId);
+      if (
+        !payment ||
+        payment.metadata?.source !== "workspace_subscription" ||
+        payment.metadata?.organizationId !== organizationId
+      ) {
+        throw new AppError("Subscription payment not found for this workspace.", 404, "PAYMENT_NOT_FOUND");
+      }
+
+      if (payment.status !== "SUCCESS" && payment.status !== "PARTIALLY_REFUNDED") {
+        return res.json({
+          success: true,
+          data: {
+            paymentId: payment.paymentId,
+            status: payment.status,
+            activated: false,
+            failureReason: payment.failureReason || null,
+          },
+        });
+      }
+
+      if (payment.metadata?.subscriptionActivated) {
+        return res.json({
+          success: true,
+          data: {
+            paymentId: payment.paymentId,
+            status: payment.status,
+            activated: true,
+            alreadyActivated: true,
+          },
+        });
+      }
+
+      const { planId, billingInterval = "MONTHLY" } = payment.metadata;
+      let updatedEntitlements = null;
+      if (this.entitlementService.changeSubscriptionForPayment) {
+        updatedEntitlements = await this.entitlementService.changeSubscriptionForPayment(
+          payment.id,
+          organizationId,
+          planId,
+          billingInterval,
+        );
+      } else {
+        updatedEntitlements = await this.entitlementService.changeSubscription(
+          organizationId,
+          planId,
+          billingInterval,
+        );
+      }
+
+      await this.shaivikPaymentsRepository.updatePaymentByPublicId(payment.paymentId, {
+        metadata: {
+          ...payment.metadata,
+          subscriptionActivated: true,
+          subscriptionActivatedAt: new Date().toISOString(),
+        },
+      });
+
+      return res.json({
+        success: true,
+        data: {
+          paymentId: payment.paymentId,
+          status: payment.status,
+          activated: true,
+          entitlements: updatedEntitlements,
+        },
+      });
+    } catch (error) {
+      return next(error);
+    }
+  };
 
   createOrder = async (req, res, next) => {
     try {

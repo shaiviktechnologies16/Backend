@@ -17,6 +17,16 @@ export function createPaymentRoutes({ paymentController, middleware = [] }) {
   }
 
   router.post(
+    "/subscription-checkout",
+    paymentController.createSubscriptionCheckout,
+  );
+
+  router.post(
+    "/subscription-checkout/confirm",
+    paymentController.confirmSubscriptionCheckout,
+  );
+
+  router.post(
     "/create-order",
     createPaymentOrderValidator,
     paymentController.createOrder,

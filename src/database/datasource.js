@@ -58,6 +58,17 @@ import { EnquiryNotificationRecipientOrmEntity } from "../features/organization-
 import { PlatformWhatsappConnectionOrmEntity } from "../features/whatsapp/infrastructure/database/platform-whatsapp-connection.orm-entity.js";
 import { OrganizationFeatureAccessOrmEntity } from "../features/platform/organization-feature-access/infrastructure/database/organization-feature-access.orm-entity.js";
 import { PaymentOrderOrmEntity } from "../features/payment/infrastructure/database/payment-order.orm-entity.js";
+import { PaymentMerchantOrmEntity } from "../features/payment/infrastructure/database/payment-merchant.orm-entity.js";
+import { PaymentApplicationOrmEntity } from "../features/payment/infrastructure/database/payment-application.orm-entity.js";
+import { PaymentProviderConfigOrmEntity } from "../features/payment/infrastructure/database/payment-provider-config.orm-entity.js";
+import { PaymentOrmEntity } from "../features/payment/infrastructure/database/payment.orm-entity.js";
+import { PaymentTransactionOrmEntity } from "../features/payment/infrastructure/database/payment-transaction.orm-entity.js";
+import { PaymentAttemptOrmEntity } from "../features/payment/infrastructure/database/payment-attempt.orm-entity.js";
+import { PaymentAuditLogOrmEntity } from "../features/payment/infrastructure/database/payment-audit-log.orm-entity.js";
+import { PaymentSecurityAlertOrmEntity } from "../features/payment/infrastructure/database/payment-security-alert.orm-entity.js";
+import { PaymentRefundOrmEntity } from "../features/payment/infrastructure/database/payment-refund.orm-entity.js";
+import { PaymentWebhookEventOrmEntity } from "../features/payment/infrastructure/database/payment-webhook-event.orm-entity.js";
+import { PaymentClientWebhookOrmEntity } from "../features/payment/infrastructure/database/payment-client-webhook.orm-entity.js";
 import { WebhookOrmEntity } from "../features/webhook/infrastructure/database/webhook.orm-entity.js";
 import { WebhookDeliveryOrmEntity } from "../features/webhook/infrastructure/database/webhook-delivery.orm-entity.js";
 import { VideoProjectOrmEntity } from "../features/ai-video/infrastructure/database/video-project.orm-entity.js";
@@ -130,6 +141,17 @@ export const AppDataSource = new DataSource({
     PlanFeatureOrmEntity,
     SubscriptionOrmEntity,
     PaymentOrderOrmEntity,
+    PaymentMerchantOrmEntity,
+    PaymentApplicationOrmEntity,
+    PaymentProviderConfigOrmEntity,
+    PaymentOrmEntity,
+    PaymentTransactionOrmEntity,
+    PaymentAttemptOrmEntity,
+    PaymentAuditLogOrmEntity,
+    PaymentSecurityAlertOrmEntity,
+    PaymentRefundOrmEntity,
+    PaymentWebhookEventOrmEntity,
+    PaymentClientWebhookOrmEntity,
     OrganizationOrmEntity,
     OrganizationMemberOrmEntity,
     OrganizationInvitationOrm,

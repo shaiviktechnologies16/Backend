@@ -3,6 +3,12 @@ import { CreatePaymentOrderUseCase } from "./application/use-cases/create-paymen
 import { VerifyPaymentUseCase } from "./application/use-cases/verify-payment.usecase.js";
 import { HandleRazorpayWebhookUseCase } from "./application/use-cases/handle-razorpay-webhook.usecase.js";
 import { PaymentController } from "./presentation/controllers/payment.controller.js";
+import { ShaivikPaymentsRepositoryImpl } from "./infrastructure/repositories/shaivik-payments.repository.impl.js";
+import { PaymentProviderFactory } from "./infrastructure/providers/payment-provider.factory.js";
+import { PaymentEncryptionService } from "./infrastructure/services/payment-encryption.service.js";
+import { ShaivikPaymentsService } from "./application/services/shaivik-payments.service.js";
+import { ShaivikPaymentsController } from "./presentation/controllers/shaivik-payments.controller.js";
+import { createPaymentApiAuthMiddleware } from "./presentation/middleware/payment-api-auth.middleware.js";
 
 export function createPaymentModule({
   dataSource,
@@ -33,10 +39,62 @@ export function createPaymentModule({
     invoiceService,
   });
 
+  // Reusable Shaivik Payments Layer
+  const shaivikPaymentsRepository = new ShaivikPaymentsRepositoryImpl(dataSource);
+  const paymentProviderFactory = new PaymentProviderFactory();
+  const paymentEncryptionService = new PaymentEncryptionService();
+  const shaivikPaymentsService = new ShaivikPaymentsService({
+    repository: shaivikPaymentsRepository,
+    providerFactory: paymentProviderFactory,
+    encryptionService: paymentEncryptionService,
+    onPaymentSuccess: async (payment) => {
+      if (
+        payment?.metadata?.source !== "workspace_subscription" ||
+        payment?.metadata?.subscriptionActivated ||
+        !entitlementService
+      ) {
+        return;
+      }
+      const { organizationId, planId, billingInterval = "MONTHLY" } = payment.metadata;
+      if (!organizationId || !planId) return;
+      if (entitlementService.changeSubscriptionForPayment) {
+        await entitlementService.changeSubscriptionForPayment(
+          payment.id,
+          organizationId,
+          planId,
+          billingInterval,
+        );
+      } else {
+        await entitlementService.changeSubscription(
+          organizationId,
+          planId,
+          billingInterval,
+        );
+      }
+      await shaivikPaymentsRepository.updatePaymentByPublicId(payment.paymentId, {
+        metadata: {
+          ...payment.metadata,
+          subscriptionActivated: true,
+          subscriptionActivatedAt: new Date().toISOString(),
+        },
+      });
+    },
+  });
   const paymentController = new PaymentController({
     createPaymentOrderUseCase,
     verifyPaymentUseCase,
     handleRazorpayWebhookUseCase,
+    shaivikPaymentsService,
+    shaivikPaymentsRepository,
+    planRepository,
+    entitlementService,
+    invoiceService,
+  });
+  const shaivikPaymentsController = new ShaivikPaymentsController({
+    shaivikPaymentsService,
+  });
+  const paymentApiAuthMiddleware = createPaymentApiAuthMiddleware({
+    shaivikPaymentsService,
   });
 
   return {
@@ -45,5 +103,11 @@ export function createPaymentModule({
     verifyPaymentUseCase,
     handleRazorpayWebhookUseCase,
     paymentController,
+    shaivikPaymentsRepository,
+    paymentProviderFactory,
+    paymentEncryptionService,
+    shaivikPaymentsService,
+    shaivikPaymentsController,
+    paymentApiAuthMiddleware,
   };
 }

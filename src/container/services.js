@@ -71,6 +71,7 @@ import { GetTokenUsageAnalyticsUseCase } from "../features/usage/application/use
 import { DailyConversationClosureService } from "../features/conversation/service/daily-conversation-closure.service.js";
 import { DailyClosureScheduler } from "../infrastructure/scheduler/daily-closure.scheduler.js";
 import { OrganizationBackupScheduler } from "../infrastructure/scheduler/organization-backup.scheduler.js";
+import { PaymentWebhookRetryScheduler } from "../infrastructure/scheduler/payment-webhook-retry.scheduler.js";
 import { createQuotationModule } from "../features/quotation/di.js";
 import { redisClient } from "../infrastructure/redis/redis.client.js";
 import { createWebsiteCmsModule } from "../features/website-cms/di.js";
@@ -555,6 +556,10 @@ export const dailyClosureScheduler = new DailyClosureScheduler({
 
 export const organizationBackupScheduler = new OrganizationBackupScheduler({
   organizationBackupService: workspaceSettingsModule.organizationBackupService,
+});
+
+export const paymentWebhookRetryScheduler = new PaymentWebhookRetryScheduler({
+  shaivikPaymentsService: paymentModule.shaivikPaymentsService,
 });
 
 export {
