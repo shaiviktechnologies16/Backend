@@ -93,6 +93,7 @@ export class ShaivikPaymentsService {
     this.securityAlerts = securityAlerts || new PaymentSecurityAlertService();
     this.onPaymentSuccess = onPaymentSuccess;
     this.onPaymentRefunded = onPaymentRefunded;
+    this._lastQrPollAt = new Map();
     this.router = new UpiProviderRouter({
       repository,
       providerFactory,
@@ -1700,8 +1701,45 @@ export class ShaivikPaymentsService {
   }
 
   async getPaymentStatus(paymentId) {
-    const payment = await this.repo.findPaymentByPublicId(paymentId);
+    let payment = await this.repo.findPaymentByPublicId(paymentId);
     if (!payment) throw new AppError("Payment not found.", 404, "PAYMENT_NOT_FOUND");
+
+    // Authoritative auto-sync for pending Dynamic UPI QR payments (no manual button needed)
+    if (
+      [PAYMENT_STATUSES.CREATED, PAYMENT_STATUSES.INITIATED, PAYMENT_STATUSES.PROCESSING].includes(
+        payment.status,
+      ) &&
+      typeof payment.providerReference === "string" &&
+      payment.providerReference.startsWith("qr_")
+    ) {
+      const lastPolled = this._lastQrPollAt.get(payment.paymentId) || 0;
+      if (Date.now() - lastPolled >= 2500) {
+        this._lastQrPollAt.set(payment.paymentId, Date.now());
+        try {
+          const { adapter } = await this.router.resolveLockedProvider(payment);
+          if (typeof adapter.getQrPayments === "function") {
+            const qrState = await adapter.getQrPayments(payment.providerReference);
+            if (
+              qrState &&
+              qrState.status !== payment.status &&
+              canTransitionPaymentStatus(payment.status, qrState.status)
+            ) {
+              payment = await this.transitionPaymentStatus(payment, qrState.status, {
+                providerPaymentId: qrState.providerPaymentId,
+                paymentMethod: qrState.method || PAYMENT_METHODS.UPI,
+                paymentChannel: UPI_CHANNELS.UPI_QR,
+                upiApp: UPI_CHANNELS.UPI_QR,
+                failureReason: qrState.failureReason || null,
+                rawPayload: qrState.raw || null,
+              });
+            }
+          }
+        } catch {
+          // Non-blocking: return current DB status if provider poll fails transiently
+        }
+      }
+    }
+
     return {
       paymentId: payment.paymentId,
       status: payment.status,

@@ -449,6 +449,35 @@ export class RazorpayPaymentProvider extends PaymentProvider {
     return best;
   }
 
+  async getQrPayments(providerQrId) {
+    if (!providerQrId) return null;
+    const data = await this.#request(
+      `/payments/qr_codes/${encodeURIComponent(providerQrId)}/payments`,
+      { method: "GET" },
+    );
+    const items = Array.isArray(data?.items) ? data.items : [];
+    if (items.length === 0) return null;
+    const mapped = items.map((p) => ({
+      providerPaymentId: p.id || null,
+      status:
+        RAZORPAY_STATUS_MAP[String(p.status || "").toLowerCase()] ||
+        PAYMENT_STATUSES.PROCESSING,
+      amount: p.amount ? Number(p.amount) / 100 : undefined,
+      currency: p.currency ? String(p.currency).toUpperCase() : undefined,
+      method: normalizePaymentMethod(p.method) || PAYMENT_METHODS.UPI,
+      paymentChannel: UPI_CHANNELS.UPI_QR,
+      upiApp: UPI_CHANNELS.UPI_QR,
+      failureReason: p.error_description || undefined,
+      raw: p,
+    }));
+    return (
+      mapped.find((p) => p.status === PAYMENT_STATUSES.SUCCESS) ||
+      mapped.find((p) => p.status === PAYMENT_STATUSES.PROCESSING) ||
+      mapped[0] ||
+      null
+    );
+  }
+
   async refund({ providerPaymentId, amount, currency = "INR", reason, notes = {} }) {
     if (!providerPaymentId) {
       throw new AppError(
