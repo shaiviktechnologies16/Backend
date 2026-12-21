@@ -1572,6 +1572,11 @@ export class ShaivikPaymentsService {
         currency: payment.currency,
         merchantName: merchant?.displayName || merchant?.name || "Shaivik Pay",
         description: payment.description || `Payment ${payment.paymentId}`,
+        customer: {
+          name: payment.customerName || undefined,
+          email: payment.customerEmail || undefined,
+          phone: payment.customerPhone || undefined,
+        },
       });
       if (
         this.repo.updateProviderConfigById &&

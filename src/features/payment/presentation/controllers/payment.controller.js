@@ -142,6 +142,15 @@ export class PaymentController {
       const safeSuccessUrl = isAllowedReturn(successUrl) ? successUrl : undefined;
       const safeFailureUrl = isAllowedReturn(failureUrl) ? failureUrl : undefined;
 
+      let orgCustomer = {};
+      if (typeof this.invoiceService?.resolveOrganizationCustomer === "function") {
+        try {
+          orgCustomer = (await this.invoiceService.resolveOrganizationCustomer(organizationId)) || {};
+        } catch {
+          orgCustomer = {};
+        }
+      }
+
       const result = await this.shaivikPaymentsService.createPayment({
         application: activeApp,
         input: {
@@ -151,8 +160,9 @@ export class PaymentController {
           referenceId,
           description: `${plan.name} (${billingInterval})`,
           customer: {
-            name: user.name || undefined,
-            email: user.email || undefined,
+            name: user.name || orgCustomer.name || undefined,
+            email: user.email || orgCustomer.email || undefined,
+            phone: user.phone || orgCustomer.phone || undefined,
           },
           successUrl: safeSuccessUrl,
           failureUrl: safeFailureUrl,

@@ -270,6 +270,29 @@ export class RazorpayPaymentProvider extends PaymentProvider {
       };
     }
 
+    let customerId = null;
+    const cust = context.customer || {};
+    const custName = String(cust.name || context.merchantName || "").trim();
+    const custEmail = String(cust.email || "").trim();
+    const custPhone = String(cust.phone || "").trim();
+    if (custEmail || custPhone) {
+      try {
+        const customerPayload = {
+          name: custName || "Customer",
+          fail_existing: "0",
+          ...(custEmail ? { email: custEmail } : {}),
+          ...(custPhone ? { contact: custPhone } : {}),
+        };
+        const custRes = await this.#request("/customers", {
+          method: "POST",
+          body: JSON.stringify(customerPayload),
+        });
+        if (custRes?.id) customerId = custRes.id;
+      } catch {
+        // Non-blocking: still create QR even if customer lookup/creation fails
+      }
+    }
+
     const closeBy = Math.floor(Date.now() / 1000) + 15 * 60;
     const qrData = await this.#request("/payments/qr_codes", {
       method: "POST",
@@ -281,10 +304,14 @@ export class RazorpayPaymentProvider extends PaymentProvider {
         payment_amount: amountInPaise,
         description: String(context.description || `Payment ${paymentId}`).slice(0, 200),
         close_by: closeBy,
+        ...(customerId ? { customer_id: customerId } : {}),
         notes: {
           shaivikPaymentId: paymentId,
           providerOrderId: context.providerOrderId || "",
           referenceId: context.referenceId || "",
+          ...(custName ? { customerName: custName } : {}),
+          ...(custEmail ? { customerEmail: custEmail } : {}),
+          ...(custPhone ? { customerPhone: custPhone } : {}),
         },
       }),
     });
