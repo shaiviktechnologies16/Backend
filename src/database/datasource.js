@@ -124,7 +124,10 @@ export const AppDataSource = new DataSource({
     // Authentication, payment APIs, and background retry workers share this
     // pool. Three connections is too small for concurrent admin traffic and
     // causes pg-pool acquisition timeouts that surface as auth outages.
-    max: Number(process.env.DB_POOL_MAX || 10),
+    // Keep the default conservative for hosted PostgreSQL plans with a small
+    // connection quota. Multiple app/watch processes must not consume all
+    // slots and leave none for admin/API traffic.
+    max: Number(process.env.DB_POOL_MAX || 5),
     connectionTimeoutMillis: Number(
       process.env.DB_POOL_CONNECTION_TIMEOUT_MS || 30000,
     ),

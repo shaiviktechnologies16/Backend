@@ -288,6 +288,15 @@ export const createPublicChatController = ({
         ) {
           message = "This agent is not publicly accessible.";
         } else if (
+          error?.statusCode === 401 ||
+          error?.upstreamStatus === 401 ||
+          /invalid api key|authentication failed|unauthorized/i.test(
+            error?.message || "",
+          )
+        ) {
+          message =
+            "The AI provider authentication is invalid. Please update the OpenRouter API key and restart the backend.";
+        } else if (
           error instanceof ProviderError ||
           error?.status === 500 ||
           error?.status === 502 ||
@@ -335,6 +344,9 @@ export const createPublicChatController = ({
 
           writeEvent(res, "error", {
             message,
+            ...(process.env.NODE_ENV !== "production" && {
+              code: error?.errorCode || error?.code || error?.name || "UNKNOWN_ERROR",
+            }),
           });
         }
       } finally {

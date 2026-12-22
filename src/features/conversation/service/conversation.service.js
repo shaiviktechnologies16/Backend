@@ -2890,13 +2890,6 @@ export class ConversationService {
       };
     }
 
-    const imageAugmentedReply = appendWebsiteImageIfRequested(reply, content, ragResult);
-    if (imageAugmentedReply !== reply) {
-      const delta = imageAugmentedReply.slice(reply.length);
-      reply = imageAugmentedReply;
-      yield { type: "token", content: delta };
-    }
-
     const [history, context, preloadedKnowledgeResults, rawTools] =
       await Promise.all([
         this.messageRepository.findRecentByConversationId(
@@ -2950,6 +2943,7 @@ export class ConversationService {
      */
     const promptBuildStartedAt = Date.now();
     let ragSources = [];
+    let ragResult = null;
     let ragMs = 0;
     let tools = this.agentToolSchemaService
       ? this.agentToolSchemaService.toOllamaTools([])
@@ -2969,7 +2963,7 @@ export class ConversationService {
     } else {
       const ragBuildStartedAt = Date.now();
 
-      const ragResult = await this.buildRagSystemMessage({
+      ragResult = await this.buildRagSystemMessage({
         context,
         projectId: targetProjectId,
         query: content,
@@ -3412,6 +3406,17 @@ export class ConversationService {
         type: "token",
         content: fallbackText,
       };
+    }
+
+    const imageAugmentedReply = appendWebsiteImageIfRequested(
+      reply,
+      content,
+      ragResult,
+    );
+    if (imageAugmentedReply !== reply) {
+      const delta = imageAugmentedReply.slice(reply.length);
+      reply = imageAugmentedReply;
+      yield { type: "token", content: delta };
     }
 
     /*
