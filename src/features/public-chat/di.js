@@ -7,6 +7,7 @@ export const createPublicChatModule = ({
   agentRepository,
   getPublicOrganizationUseCase,
   checkPlanUsageUseCase,
+  conversationLearningService = null,
 }) => {
   const publicAgentConfigUseCase = new GetPublicAgentConfigUseCase({
     agentRepository,
@@ -23,6 +24,7 @@ export const createPublicChatModule = ({
   const publicChatController = createPublicChatController({
     publicAgentConfigUseCase,
     checkPublicChatAbuseUseCase,
+    conversationLearningService,
   });
 
   return {

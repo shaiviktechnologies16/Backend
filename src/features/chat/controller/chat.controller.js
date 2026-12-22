@@ -3,7 +3,7 @@ import { AppError } from "../../../common/errors/AppError.js";
 import { Logger } from "../../../common/utils/logger.js";
 import { writeEvent } from "../../../common/utils/sse.js";
 
-import { conversationService, projectMemberModule } from "../../../container/services.js";
+import { conversationService, conversationLearningService, projectMemberModule } from "../../../container/services.js";
 
 import { ChatRequest } from "../dto/chat.request.js";
 import { ChatResponse } from "../dto/chat.response.js";
@@ -222,6 +222,27 @@ export const getConversations = asyncHandler(async (req, res) => {
     success: true,
     data: conversations,
   });
+});
+
+export const getLearningSignals = asyncHandler(async (req, res) => {
+  const projectId = typeof req.query.projectId === "string" ? req.query.projectId.trim() : "";
+  if (!projectId) throw new AppError("Project ID is required.", 400, "PROJECT_ID_REQUIRED");
+  await projectMemberModule.checkProjectAccessUseCase.execute({ projectId, userId: req.user.id });
+  const signals = await conversationLearningService.listPending(projectId, req.query.limit);
+  res.status(200).json({ success: true, data: signals });
+});
+
+export const reviewLearningSignal = asyncHandler(async (req, res) => {
+  const projectId = typeof req.body?.projectId === "string" ? req.body.projectId.trim() : "";
+  if (!projectId) throw new AppError("Project ID is required.", 400, "PROJECT_ID_REQUIRED");
+  await projectMemberModule.checkProjectAccessUseCase.execute({ projectId, userId: req.user.id });
+  const signal = await conversationLearningService.reviewSignal({
+    projectId,
+    signalId: req.params.signalId,
+    status: req.body?.status,
+    reviewerId: req.user.id,
+  });
+  res.status(200).json({ success: true, data: signal });
 });
 
 export const getConversationMessages = asyncHandler(async (req, res) => {

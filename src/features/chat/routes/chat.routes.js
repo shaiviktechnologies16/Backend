@@ -13,6 +13,8 @@ import {
   completeConversation,
   setAgentTyping,
   streamWorkspaceEvents,
+  getLearningSignals,
+  reviewLearningSignal,
 } from "../controller/chat.controller.js";
 
 export default function createChatRoutes({ middleware, checkProjectAccessUseCase }) {
@@ -59,6 +61,8 @@ export default function createChatRoutes({ middleware, checkProjectAccessUseCase
   );
 
   router.get("/conversations", getConversations);
+  router.get("/learning-signals", getLearningSignals);
+  router.patch("/learning-signals/:signalId", reviewLearningSignal);
   router.get("/conversations/:conversationId", getConversation);
   router.get(
     "/conversations/:conversationId/messages",

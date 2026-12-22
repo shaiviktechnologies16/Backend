@@ -104,6 +104,28 @@ export class WebsiteFetcherService {
       title = this.decodeHtmlEntities(titleMatch[1].trim());
     }
 
+    const images = [];
+    const imagePattern = /<img\b[^>]*?src\s*=\s*["']([^"']+)["'][^>]*>/gi;
+    let imageMatch;
+    while ((imageMatch = imagePattern.exec(html)) && images.length < 8) {
+      try {
+        const imageUrl = new URL(imageMatch[1], rawUrl);
+        if (
+          ["http:", "https:"].includes(imageUrl.protocol) &&
+          !imageUrl.username &&
+          !imageUrl.password
+        ) {
+          const altMatch = imageMatch[0].match(/\balt\s*=\s*["']([^"']*)["']/i);
+          images.push({
+            url: imageUrl.toString(),
+            alt: this.decodeHtmlEntities(altMatch?.[1] || "Website image").slice(0, 160),
+          });
+        }
+      } catch {
+        // Ignore malformed image URLs; text extraction remains available.
+      }
+    }
+
     // 2. Strip non-content blocks: script, style, noscript, svg, iframe, head
     let cleaned = html
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, " ")
@@ -155,7 +177,7 @@ export class WebsiteFetcherService {
       title = `Website: ${getLogSafeUrl(rawUrl)}`;
     }
 
-    return { title, content: cleaned };
+    return { title, content: cleaned, images };
   }
 
   /**

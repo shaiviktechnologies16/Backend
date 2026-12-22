@@ -10,6 +10,7 @@ export default function createPublicChatRoutes({ controller }) {
   router.post("/:publicKey", controller.publicChat);
 
   router.post("/:publicKey/stream", controller.streamPublicChat);
+  router.post("/:publicKey/feedback", controller.submitFeedback);
 
   router.get("/:publicKey/config", controller.getPublicAgentConfig);
 

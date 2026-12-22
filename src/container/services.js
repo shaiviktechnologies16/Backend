@@ -36,6 +36,7 @@ import { createWorkspaceMemberModule } from "../features/workspace/members/di.js
 import { createWorkspaceDashboardModule } from "../features/workspace/dashboard/di.js";
 import { createWorkspaceModelModule } from "../features/workspace/models/di.js";
 import { createPublicChatModule } from "../features/public-chat/di.js";
+import { ConversationLearningService } from "../features/conversation/service/conversation-learning.service.js";
 import { createAISettingsModule } from "../features/organization/ai-settings/di.js";
 import { createKnowledgeModule } from "../features/knowledge/di.js";
 import { AgentToolRepositoryImpl } from "../features/agent-tool/infrastructure/repositories/agent-tool.repository.impl.js";
@@ -356,10 +357,17 @@ const agentToolModule = createAgentToolModule({
   websiteFetcherService,
 });
 
+export const conversationLearningService = new ConversationLearningService({
+  agentRepository: agentModule.agentRepository,
+  conversationRepository,
+  messageRepository,
+});
+
 const publicChatModule = createPublicChatModule({
   agentRepository: agentModule.agentRepository,
   getPublicOrganizationUseCase: organizationModule.getPublicOrganizationUseCase,
   checkPlanUsageUseCase: planModule.checkPlanUsageUseCase,
+  conversationLearningService,
 });
 
 const profileModule = createProfileModule({

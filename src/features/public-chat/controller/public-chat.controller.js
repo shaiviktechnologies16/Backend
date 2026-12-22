@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 
 import { asyncHandler } from "../../../common/utils/asyncHandler.js";
 import { ValidationError } from "../../../common/errors/ValidationError.js";
+import { AppError } from "../../../common/errors/AppError.js";
 import { ProviderError } from "../../../common/errors/ProviderError.js";
 import { writeEvent } from "../../../common/utils/sse.js";
 import { Logger } from "../../../common/utils/logger.js";
@@ -20,6 +21,7 @@ export const createPublicChatController = ({
   checkPublicChatAbuseUseCase,
   conversationService: injectedConvService = null,
   publicChatStreamUseCase = null,
+  conversationLearningService = null,
 }) => {
   let convService = injectedConvService;
 
@@ -404,6 +406,19 @@ export const createPublicChatController = ({
         success: true,
         data: result,
       });
+    }),
+
+    submitFeedback: asyncHandler(async (req, res) => {
+      if (!conversationLearningService) throw new AppError("Feedback is unavailable.", 503, "LEARNING_UNAVAILABLE");
+      const result = await conversationLearningService.recordPublicFeedback({
+        publicKey: req.params.publicKey,
+        conversationId: req.body?.conversationId,
+        messageId: req.body?.messageId,
+        visitorId: req.visitorId ?? null,
+        rating: req.body?.rating,
+        reason: req.body?.reason,
+      });
+      res.status(201).json({ success: true, data: result });
     }),
   };
 

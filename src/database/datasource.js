@@ -31,6 +31,7 @@ import { ProjectMemberOrmEntity } from "../features/project-member/infrastructur
 import { AgentOrmEntity } from "../features/agent/infrastructure/database/agent.orm-entity.js";
 import { ConversationOrm } from "./entities/conversation.orm.js";
 import { MessageOrm } from "./entities/message.orm.js";
+import { ConversationLearningSignalOrm } from "./entities/conversation-learning-signal.orm.js";
 import { AISettingsOrmEntity } from "../features/organization/ai-settings/infrastructure/database/ai-settings.orm-entity.js";
 import { AIModelOrmEntity } from "../features/platform/ai-models/infrastructure/database/ai-model.orm-entity.js";
 import { OrganizationModelAccessOrmEntity } from "../features/platform/ai-models/infrastructure/database/organization-model-access.orm-entity.js";
@@ -165,6 +166,7 @@ export const AppDataSource = new DataSource({
     LeadOrmEntity,
     ConversationOrm,
     MessageOrm,
+    ConversationLearningSignalOrm,
     AISettingsOrmEntity,
     AIModelOrmEntity,
     OrganizationModelAccessOrmEntity,
