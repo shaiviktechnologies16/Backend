@@ -328,6 +328,7 @@ export class WebsiteFetcherService {
 
       let extractedTitle = "";
       let extractedContent = "";
+      let extractedImages = [];
 
       if (contentTypeHeader.toLowerCase().includes("application/json")) {
         extractedTitle = `JSON Content from ${finalUrl}`;
@@ -336,6 +337,7 @@ export class WebsiteFetcherService {
         const extracted = this.extractReadableContent(rawBody, finalUrl);
         extractedTitle = extracted.title;
         extractedContent = extracted.content;
+        extractedImages = extracted.images || [];
       }
 
       const durationMs = Date.now() - startedAt;
@@ -351,6 +353,7 @@ export class WebsiteFetcherService {
         url: getLogSafeUrl(finalUrl),
         title: extractedTitle,
         content: extractedContent,
+        images: extractedImages,
         fetchedAt: new Date().toISOString(),
       };
     } catch (err) {
