@@ -227,7 +227,9 @@ export class PaymentController {
         throw new AppError("Subscription payment not found for this workspace.", 404, "PAYMENT_NOT_FOUND");
       }
 
-      if (payment.status !== "SUCCESS" && payment.status !== "PARTIALLY_REFUNDED") {
+      // A subscription may only be activated from a fully successful payment.
+      // Partially/refunded payments must never grant a new entitlement.
+      if (payment.status !== "SUCCESS") {
         return res.json({
           success: true,
           data: {

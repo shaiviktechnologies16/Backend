@@ -26,16 +26,27 @@ function getSafeRagErrorCode(error) {
 }
 
 function appendWebsiteImageIfRequested(reply, query, ragResult) {
-  if (!reply || !/\b(show|display|send|find|give)\b[\s\S]{0,80}\b(logo|image|photo|picture|svg|visual)\b/i.test(query || "")) {
+  const normalizedQuery = String(query || "");
+  // Include the approved company visual for explicit image requests and for
+  // company/website overview answers. Users should not have to ask twice for
+  // a logo when they are clearly asking about the company or its website.
+  const requestsMedia = /\b(show|display|send|find|give)\b[\s\S]{0,80}\b(logo|image|photo|picture|svg|visual)\b/i.test(normalizedQuery);
+  const requestsCompanyOverview = /\b(website|company|about\s+(?:shaivik|the\s+company)|company\s+(?:profile|information|info)|who\s+is\s+shaivik|our\s+services)\b/i.test(normalizedQuery);
+  if (!reply || (!requestsMedia && !requestsCompanyOverview)) {
     return reply;
   }
   if (/!\[[^\]]*\]\(https?:\/\/[^)]+\)/i.test(reply)) return reply;
-  const image = ragResult?.websiteImages?.[0];
+  const image = (ragResult?.websiteImages || []).find((candidate) =>
+    /logo|brand|icon/i.test(`${candidate?.alt || ""} ${candidate?.url || ""}`),
+  ) || ragResult?.websiteImages?.[0];
   if (!image?.url) return reply;
+  const imageAlt = /logo|brand|icon/i.test(`${image.alt || ""} ${image.url || ""}`)
+    ? "Shaivik Technologies logo"
+    : image.alt || "Shaivik Technologies image";
   if (/(don'?t have|do not have|cannot|can't|no images|unavailable|only assist)/i.test(reply)) {
-    return `Here is the requested Shaivik Technologies image:\n\n![${image.alt || "Shaivik Technologies image"}](${image.url})`;
+    return `Here is the relevant Shaivik Technologies visual:\n\n![${imageAlt}](${image.url})`;
   }
-  return `${reply.trim()}\n\n![${image.alt || "Shaivik Technologies image"}](${image.url})`;
+  return `${reply.trim()}\n\n![${imageAlt}](${image.url})`;
 }
 
 export class ConversationService {
@@ -1050,8 +1061,10 @@ export class ConversationService {
     // no match, fetch the approved company site and expose its image URLs to
     // the model as untrusted reference data.
     let websiteFallback = null;
-    const requestsWebsiteMedia = /\b(show|display|send|find|give)\b[\s\S]{0,80}\b(logo|image|photo|picture|svg|visual)\b/i.test(query || "");
-    if (knowledgeResults.length === 0 || requestsWebsiteMedia) {
+    const requestsWebsiteContext =
+      /\b(show|display|send|find|give)\b[\s\S]{0,80}\b(logo|image|photo|picture|svg|visual)\b/i.test(query || "") ||
+      /\b(website|company|about\s+(?:shaivik|the\s+company)|company\s+(?:profile|information|info)|who\s+is\s+shaivik|our\s+services)\b/i.test(query || "");
+    if (knowledgeResults.length === 0 || requestsWebsiteContext) {
       try {
         const approvedUrl = String(
           process.env.SHAIVIK_MAIN_WEBSITE_URL || "https://shaiviktechnologies.in",
@@ -1377,7 +1390,9 @@ export class ConversationService {
     const requestStartedAt = Date.now();
 
     const intentStartedAt = Date.now();
-    const requestsWebsiteMedia = /\b(show|display|send|find|give)\b[\s\S]{0,80}\b(logo|image|photo|picture|svg|visual)\b/i.test(content);
+    const requestsWebsiteMedia =
+      /\b(show|display|send|find|give)\b[\s\S]{0,80}\b(logo|image|photo|picture|svg|visual)\b/i.test(content) ||
+      /\b(website|company|about\s+(?:shaivik|the\s+company)|company\s+(?:profile|information|info)|who\s+is\s+shaivik|our\s+services)\b/i.test(content);
     const isSimpleMessage =
       isSimpleConversationalMessage(content) && !requestsWebsiteMedia;
     const intentClassificationMs = Date.now() - intentStartedAt;
@@ -2317,7 +2332,9 @@ export class ConversationService {
     const requestStartedAt = Date.now();
 
     const intentStartedAt = Date.now();
-    const requestsWebsiteMedia = /\b(show|display|send|find|give)\b[\s\S]{0,80}\b(logo|image|photo|picture|svg|visual)\b/i.test(content);
+    const requestsWebsiteMedia =
+      /\b(show|display|send|find|give)\b[\s\S]{0,80}\b(logo|image|photo|picture|svg|visual)\b/i.test(content) ||
+      /\b(website|company|about\s+(?:shaivik|the\s+company)|company\s+(?:profile|information|info)|who\s+is\s+shaivik|our\s+services)\b/i.test(content);
     const isSimpleMessage =
       isSimpleConversationalMessage(content) && !requestsWebsiteMedia;
     const intentClassificationMs = Date.now() - intentStartedAt;
