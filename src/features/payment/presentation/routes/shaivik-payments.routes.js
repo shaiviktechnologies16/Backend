@@ -119,6 +119,22 @@ export function createShaivikPaymentsRoutes({
 }) {
   const router = Router();
 
+  // Never let workspace payment routes (e.g. /subscription-checkout/confirm)
+  // get swallowed by /:paymentId/* handlers mounted before legacy routes.
+  const RESERVED_PAYMENT_SLUGS = new Set([
+    "subscription-checkout",
+    "webhook",
+    "create-order",
+    "verify",
+    "verify-payment",
+  ]);
+  router.param("paymentId", (_req, _res, next, value) => {
+    if (RESERVED_PAYMENT_SLUGS.has(String(value || "").toLowerCase())) {
+      return next("router");
+    }
+    return next();
+  });
+
   // Client API (authenticated with Shaivik application API key & secret)
   router.post("/", createPaymentLimiter, apiAuthMiddleware, controller.createPayment);
   router.post("/:paymentId/refunds", refundLimiter, apiAuthMiddleware, controller.createRefund);
