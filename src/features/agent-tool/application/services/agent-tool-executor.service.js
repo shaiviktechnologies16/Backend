@@ -84,6 +84,28 @@ export class AgentToolExecutorService {
   }
 
   async execute(tool, arguments_ = {}, context = {}) {
+    if (tool.name === "fetch_shaivik_website") {
+      const approvedUrl = String(
+        process.env.SHAIVIK_MAIN_WEBSITE_URL || "https://shaiviktechnologies.in",
+      ).trim();
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(approvedUrl);
+      } catch {
+        throw new AppError("The approved Shaivik website URL is invalid.", 503, "SHAIVIK_WEBSITE_UNAVAILABLE");
+      }
+      if (
+        parsedUrl.protocol !== "https:" ||
+        !["shaiviktechnologies.in", "www.shaiviktechnologies.in"].includes(
+          parsedUrl.hostname.toLowerCase(),
+        )
+      ) {
+        throw new AppError("The approved Shaivik website URL is not allowed.", 503, "SHAIVIK_WEBSITE_UNAVAILABLE");
+      }
+      const fetcher = this.websiteFetcherService || defaultWebsiteFetcherService;
+      return await fetcher.fetch(parsedUrl.toString());
+    }
+
     if (tool.name === "fetch_website" || tool.type === "SYSTEM") {
       let parsedArgs = arguments_;
       if (typeof parsedArgs === "string") {

@@ -7,6 +7,8 @@ import {
 } from "../src/features/payment/application/services/shaivik-payments.service.js";
 import { ResetPasswordUseCase } from "../src/features/admin/admin-auth/application/use-cases/reset-password.usecase.js";
 import { DisablePublicAgentUseCase } from "../src/features/agent/application/use-cases/disable-public-agent.usecase.js";
+import { AgentToolSchemaService } from "../src/features/agent-tool/application/services/agent-tool-schema.service.js";
+import { AgentToolExecutorService } from "../src/features/agent-tool/application/services/agent-tool-executor.service.js";
 
 const payment = {
   paymentId: "pay_test_123",
@@ -72,5 +74,24 @@ test("disabling an agent requires project owner/admin access", async () => {
   const updated = await useCase.execute({ userId: "user-1", agentId: "agent-1" });
   assert.equal(checked, true);
   assert.equal(updated.visibility, "PRIVATE");
+});
+
+test("agent tools expose the restricted Shaivik fallback", () => {
+  const tools = new AgentToolSchemaService().toOllamaTools([]);
+  assert.equal(tools.some((tool) => tool.function?.name === "fetch_shaivik_website"), true);
+});
+
+test("Shaivik fallback rejects an unapproved configured domain", async () => {
+  const previous = process.env.SHAIVIK_MAIN_WEBSITE_URL;
+  process.env.SHAIVIK_MAIN_WEBSITE_URL = "https://example.com";
+  const executor = new AgentToolExecutorService({
+    websiteFetcherService: { fetch: async () => ({ status: "SUCCESS" }) },
+  });
+  await assert.rejects(
+    () => executor.execute({ name: "fetch_shaivik_website" }),
+    /not allowed/i,
+  );
+  if (previous === undefined) delete process.env.SHAIVIK_MAIN_WEBSITE_URL;
+  else process.env.SHAIVIK_MAIN_WEBSITE_URL = previous;
 });
 

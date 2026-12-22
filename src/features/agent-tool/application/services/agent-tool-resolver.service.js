@@ -10,6 +10,15 @@ export const BUILTIN_TOOLS = {
       "Retrieve readable content and page title from a publicly accessible HTTP or HTTPS website URL.",
     configuration: {},
   },
+  fetch_shaivik_website: {
+    id: "system_tool_fetch_shaivik_website",
+    name: "fetch_shaivik_website",
+    type: "SYSTEM_SHAIVIK_WEBSITE",
+    enabled: true,
+    description:
+      "Retrieve readable content from the approved Shaivik Technologies public website.",
+    configuration: {},
+  },
 };
 
 export class AgentToolResolverService {
