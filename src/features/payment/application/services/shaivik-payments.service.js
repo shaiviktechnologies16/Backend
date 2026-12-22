@@ -635,6 +635,11 @@ export class ShaivikPaymentsService {
     const creds = this.router.decryptCredentials(combined);
     const hasCreds = hasRequiredCredentials(normalizedProvider, creds);
 
+    // Paytm PG verifies webhooks/callbacks using checksum signed with the Merchant Key
+    if (normalizedProvider === PAYMENT_PROVIDERS.PAYTM_PG && hasCreds) {
+      patch.webhookConnected = true;
+    }
+
     if (patch.isActive && !hasCreds) {
       throw new AppError(
         `Cannot activate ${normalizedProvider}: required credentials are missing.`,
