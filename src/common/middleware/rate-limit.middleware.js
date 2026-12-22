@@ -55,16 +55,19 @@ export const createAuthenticationRateLimiter = (customOptions = {}) => {
   return async (request, response, next) => {
     try {
       const clientIpAddress = getClientIpAddress(request);
-      const isDevMode =
-        process.env.NODE_ENV === "development" || !process.env.NODE_ENV;
       const isRateLimitDisabled =
         process.env.DISABLE_AUTH_RATE_LIMIT === "true";
+      // Loopback is not a safe trust boundary when the app is containerized,
+      // proxied, or exposed through a tunnel. Require an explicit opt-in for
+      // the local developer bypass instead of enabling it from an unset NODE_ENV.
+      const allowLoopbackBypass =
+        process.env.ALLOW_LOOPBACK_AUTH_RATE_LIMIT_BYPASS === "true";
       const isForceEnforced =
         request.headers["x-enforce-rate-limit"] === "true";
 
       // Bypass rate limiting for local development loopback unless explicitly force-enforced
       if (
-        (isDevMode || isRateLimitDisabled) &&
+        (allowLoopbackBypass || isRateLimitDisabled) &&
         isLoopbackIpAddress(clientIpAddress) &&
         !isForceEnforced
       ) {

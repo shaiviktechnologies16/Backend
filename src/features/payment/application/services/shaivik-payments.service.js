@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { AppError } from "../../../../common/errors/AppError.js";
 import {
   MAX_CLIENT_WEBHOOK_ATTEMPTS,
@@ -71,6 +72,45 @@ const PAYMENT_STATUS_TO_WEBHOOK_EVENT = Object.freeze({
   [PAYMENT_STATUSES.REFUNDED]: "payment.refunded",
 });
 
+const checkoutTokenSecret = () =>
+  String(process.env.PAYMENT_CHECKOUT_TOKEN_SECRET || process.env.ENCRYPTION_KEY || "").trim();
+
+const encodeTokenPart = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const decodeTokenPart = (value) => JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+
+export function signCheckoutAccessToken({ paymentId, applicationId, environment, ttlSeconds = 30 * 60 }) {
+  const secret = checkoutTokenSecret();
+  if (secret.length < 32) throw new AppError("Secure checkout token signing is not configured.", 503, "CHECKOUT_TOKEN_UNAVAILABLE");
+  const payload = encodeTokenPart({
+    paymentId: String(paymentId),
+    applicationId: String(applicationId),
+    environment: String(environment || "TEST").toUpperCase(),
+    action: "checkout",
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  });
+  const signature = crypto.createHmac("sha256", secret).update(payload).digest("base64url");
+  return `${payload}.${signature}`;
+}
+
+export function verifyCheckoutAccessToken(token, { paymentId, applicationId, environment }) {
+  const secret = checkoutTokenSecret();
+  if (secret.length < 32 || typeof token !== "string") return false;
+  const [payloadPart, signaturePart] = token.split(".");
+  if (!payloadPart || !signaturePart) return false;
+  const expected = crypto.createHmac("sha256", secret).update(payloadPart).digest();
+  const supplied = Buffer.from(signaturePart, "base64url");
+  if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) return false;
+  try {
+    const payload = decodeTokenPart(payloadPart);
+    return payload.action === "checkout" && payload.exp > Math.floor(Date.now() / 1000) &&
+      String(payload.paymentId) === String(paymentId) &&
+      String(payload.applicationId) === String(applicationId) &&
+      String(payload.environment).toUpperCase() === String(environment).toUpperCase();
+  } catch {
+    return false;
+  }
+}
+
 export class ShaivikPaymentsService {
   constructor({
     repository,
@@ -135,8 +175,20 @@ export class ShaivikPaymentsService {
     }
   }
 
-  #buildCheckoutUrl(paymentId) {
-    return `${this.checkoutBaseUrl}/pay/${encodeURIComponent(paymentId)}`;
+  #buildCheckoutUrl(paymentId, applicationId = null, environment = "TEST") {
+    const token = applicationId
+      ? signCheckoutAccessToken({ paymentId, applicationId, environment })
+      : null;
+    const suffix = token ? `?access_token=${encodeURIComponent(token)}` : "";
+    return `${this.checkoutBaseUrl}/pay/${encodeURIComponent(paymentId)}${suffix}`;
+  }
+
+  async verifyCheckoutAccess(paymentId, token) {
+    const payment = await this.repo.findPaymentByPublicId(paymentId);
+    if (!payment || !verifyCheckoutAccessToken(token, payment)) {
+      throw new AppError("Payment checkout access is invalid or expired.", 404, "PAYMENT_NOT_FOUND");
+    }
+    return payment;
   }
 
   #safeApp(app) {
@@ -1065,7 +1117,7 @@ export class ShaivikPaymentsService {
           status: existingByIdem.status,
           amount: Number(existingByIdem.amount),
           currency: existingByIdem.currency,
-          checkoutUrl: this.#buildCheckoutUrl(existingByIdem.paymentId),
+          checkoutUrl: this.#buildCheckoutUrl(existingByIdem.paymentId, application.id, existingByIdem.environment || application.environment),
           duplicate: true,
         };
       }
@@ -1109,7 +1161,7 @@ export class ShaivikPaymentsService {
           status: existingByRef.status,
           amount: Number(existingByRef.amount),
           currency: existingByRef.currency,
-          checkoutUrl: this.#buildCheckoutUrl(existingByRef.paymentId),
+          checkoutUrl: this.#buildCheckoutUrl(existingByRef.paymentId, application.id, existingByRef.environment || application.environment),
           duplicate: true,
         };
       }
@@ -1218,7 +1270,7 @@ export class ShaivikPaymentsService {
           referenceId,
           description: input.description || "",
           customer: input.customer || {},
-          redirectUrl: successUrl || this.#buildCheckoutUrl(paymentId),
+          redirectUrl: successUrl || this.#buildCheckoutUrl(paymentId, application.id, expectedEnv),
           metadata: input.metadata || {},
         });
         const responseTimeMs = Date.now() - startedAt;
@@ -1363,7 +1415,7 @@ export class ShaivikPaymentsService {
       status: payment.status,
       amount: Number(payment.amount),
       currency: payment.currency,
-      checkoutUrl: this.#buildCheckoutUrl(payment.paymentId),
+      checkoutUrl: this.#buildCheckoutUrl(payment.paymentId, payment.applicationId, payment.environment),
     };
   }
 
@@ -1540,7 +1592,7 @@ export class ShaivikPaymentsService {
       providerReference: payment.providerReference || null,
       paymentSessionId: payment.providerReference || null,
       txnToken: payment.providerReference || null,
-      redirectUrl: payment.successUrl || this.#buildCheckoutUrl(payment.paymentId),
+      redirectUrl: payment.successUrl || this.#buildCheckoutUrl(payment.paymentId, payment.applicationId, payment.environment),
       amount: Number(payment.amount),
       currency: payment.currency,
       merchantName: merchant?.displayName || merchant?.name || "Shaivik Pay",
@@ -3098,9 +3150,7 @@ export class ShaivikPaymentsService {
           .length
       : 0;
     const twoFactorPolicy = await this.#getRealTwoFactorPolicy();
-    const twoFactorChallengeWired =
-      Boolean(this.twoFactorLoginChallengeEnabled) ||
-      process.env.PAYMENT_2FA_ENABLED === "true";
+    const twoFactorChallengeWired = Boolean(this.twoFactorLoginChallengeEnabled);
     const twoFactorEnabled = twoFactorPolicy.compliant && twoFactorChallengeWired;
     const recentAuthEnforced =
       process.env.NODE_ENV === "production" ||
@@ -3212,8 +3262,10 @@ export class ShaivikPaymentsService {
       infrastructureAvailable: false,
       totalPrivilegedAdmins: 0,
       adminsWithTwoFactor: 0,
-      compliant: process.env.PAYMENT_2FA_ENABLED === "true",
-      status: process.env.PAYMENT_2FA_ENABLED === "true" ? "PASS" : "BLOCKED",
+        // Payment 2FA policy is authoritative in platform_configs under
+        // PAYMENT_ACTION_2FA_ENABLED. Missing infrastructure fails secure.
+        compliant: false,
+        status: "BLOCKED",
     };
   }
 

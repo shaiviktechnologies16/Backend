@@ -27,6 +27,7 @@ export class ShaivikPaymentsController {
   getPayment = async (req, res, next) => {
     try {
       const scope = req.paymentApp ? req.paymentApp.id : null;
+      if (!scope) await this.service.verifyCheckoutAccess(req.params.paymentId, req.query?.access_token);
       const result = await this.service.getPublicPayment(req.params.paymentId, scope);
       res.json({ success: true, data: result });
     } catch (err) {
@@ -36,6 +37,7 @@ export class ShaivikPaymentsController {
 
   getCheckout = async (req, res, next) => {
     try {
+      await this.service.verifyCheckoutAccess(req.params.paymentId, req.query?.access_token);
       const result = await this.service.getCheckoutDetails(req.params.paymentId);
       res.json({ success: true, data: result });
     } catch (err) {
@@ -45,6 +47,7 @@ export class ShaivikPaymentsController {
 
   createUpiIntent = async (req, res, next) => {
     try {
+      await this.service.verifyCheckoutAccess(req.params.paymentId, req.query?.access_token);
       const result = await this.service.createUpiIntent(
         req.params.paymentId,
         req.body?.channel || req.body?.app,
@@ -57,6 +60,7 @@ export class ShaivikPaymentsController {
 
   createUpiQr = async (req, res, next) => {
     try {
+      await this.service.verifyCheckoutAccess(req.params.paymentId, req.query?.access_token);
       const result = await this.service.createUpiQr(req.params.paymentId);
       res.json({ success: true, data: result });
     } catch (err) {
@@ -66,6 +70,7 @@ export class ShaivikPaymentsController {
 
   simulateTestPayment = async (req, res, next) => {
     try {
+      await this.service.verifyCheckoutAccess(req.params.paymentId, req.query?.access_token);
       const result = await this.service.simulateTestPayment(
         req.params.paymentId,
         req.body?.outcome,
@@ -78,6 +83,7 @@ export class ShaivikPaymentsController {
 
   getPaymentStatus = async (req, res, next) => {
     try {
+      await this.service.verifyCheckoutAccess(req.params.paymentId, req.query?.access_token);
       const result = await this.service.getPaymentStatus(req.params.paymentId);
       res.json({ success: true, data: result });
     } catch (err) {
@@ -87,6 +93,7 @@ export class ShaivikPaymentsController {
 
   confirmPayment = async (req, res, next) => {
     try {
+      await this.service.verifyCheckoutAccess(req.params.paymentId, req.query?.access_token);
       const result = await this.service.confirmPayment(req.params.paymentId, req.body || {});
       res.json({ success: true, data: result });
     } catch (err) {
@@ -327,6 +334,7 @@ export class ShaivikPaymentsController {
 
   downloadPublicReceiptPdf = async (req, res, next) => {
     try {
+      await this.service.verifyCheckoutAccess(req.params.paymentId, req.query?.access_token);
       const detail = await this.service.getTransactionDetail(req.params.paymentId);
       const pdfBuffer = await generatePaymentReceiptPdf({
         payment: detail.payment,

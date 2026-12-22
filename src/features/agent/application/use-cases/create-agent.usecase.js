@@ -45,7 +45,19 @@ export class CreateAgentUseCase {
       throw new AppError("Project not found.", 404, "PROJECT_NOT_FOUND");
     }
 
-    const targetOrgId = organizationId || project.organizationId;
+    // Never trust an organization id supplied by the client. The project is
+    // the authoritative tenant boundary for this operation.
+    const targetOrgId = project.organizationId;
+    if (
+      organizationId &&
+      String(organizationId) !== String(targetOrgId)
+    ) {
+      throw new AppError(
+        "Project does not belong to the selected organization.",
+        403,
+        "ORGANIZATION_ACCESS_DENIED",
+      );
+    }
 
     const existingAgent = await this.agentRepository.findByNameAndProject(
       projectId,
@@ -71,7 +83,7 @@ export class CreateAgentUseCase {
     }
 
     const modelAccess = await this.organizationModelAccessRepository.findOne(
-      organizationId,
+      targetOrgId,
       aiModelId,
     );
 

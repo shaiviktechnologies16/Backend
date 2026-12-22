@@ -115,6 +115,10 @@ export const validateUrlForSsrfPrevention = async (targetUrlString) => {
     if (dnsResolutionError.message === "SSRF_PRIVATE_ADDRESS_BLOCKED") {
       throw dnsResolutionError;
     }
+
+    // DNS failures must fail closed. Allowing the request after a lookup
+    // failure can turn a temporary resolver error into an SSRF bypass.
+    throw new Error("SSRF_HOST_RESOLUTION_FAILED");
   }
 
   return true;

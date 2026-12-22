@@ -135,7 +135,10 @@ export class AgentController {
   });
 
   disablePublic = asyncHandler(async (req, res) => {
-    const agent = await this.disablePublicAgentUseCase.execute(req.params.id);
+    const agent = await this.disablePublicAgentUseCase.execute({
+      userId: req.context.user.id,
+      agentId: req.params.id,
+    });
 
     res.status(200).json({
       success: true,

@@ -32,9 +32,16 @@ export class ResetPasswordUseCase {
       throw new AppError("This password reset link is invalid or expired.", 400, "INVALID_RESET_TOKEN");
     }
 
+    // Atomically consume the token before changing the password.  Without
+    // this claim step two concurrent requests could both validate the same
+    // unused token and each perform a password reset.
+    const consumed = await this.passwordResetTokenRepository.consume(resetToken.id);
+    if (!consumed) {
+      throw new AppError("This password reset link is invalid or expired.", 400, "INVALID_RESET_TOKEN");
+    }
+
     const passwordHash = await this.passwordService.hash(newPassword);
     await this.adminAuthRepository.updatePassword(resetToken.user.id, passwordHash);
-    await this.passwordResetTokenRepository.consume(resetToken.id);
     await this.adminSessionRepository.deleteByUserId(resetToken.user.id);
 
     return { message: "Password reset successfully. You can now sign in." };

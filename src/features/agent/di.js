@@ -71,6 +71,7 @@ export const createAgentModule = ({
 
   const disablePublicAgentUseCase = new DisablePublicAgentUseCase({
     agentRepository,
+    checkProjectAccessUseCase,
   });
 
   const regeneratePublicAgentKeyUseCase = new RegeneratePublicAgentKeyUseCase({

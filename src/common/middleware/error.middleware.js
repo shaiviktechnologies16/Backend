@@ -36,6 +36,7 @@ export const errorMiddleware = (error, req, res, next) => {
     error?.code === "57P01" ||
     error?.message?.includes("Connection terminated") ||
     error?.message?.includes("timeout exceeded when connecting") ||
+    error?.message?.includes("timeout exceeded when trying to connect") ||
     error?.message?.includes("remaining connection slots are reserved")
   ) {
     console.error("[DatabasePool] Connection error or exhaustion:", {
