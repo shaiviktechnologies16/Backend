@@ -39,7 +39,6 @@ export class DailyClosureScheduler {
     this.isRunning = true;
 
     this.scheduleNextRun();
-    console.log(`[DailyClosureScheduler] Initialized for timezone ${this.timeZone}`);
 
     // Run an immediate catchup for any conversations from past days that were not closed
     this.service
@@ -65,13 +64,8 @@ export class DailyClosureScheduler {
     const msUntilMidnight = this.getMsUntilNextMidnight();
     const hoursUntil = (msUntilMidnight / (1000 * 60 * 60)).toFixed(2);
 
-    console.log(
-      `[DailyClosureScheduler] Next daily closure scheduled in ${hoursUntil} hours (approx. midnight ${this.timeZone})`,
-    );
-
     this.timer = setTimeout(async () => {
       try {
-        console.log(`[DailyClosureScheduler] Midnight trigger firing in ${this.timeZone}`);
         await this.service.runDailyClosure();
       } catch (err) {
         console.error("[DailyClosureScheduler] Error executing scheduled daily closure:", err);
@@ -91,7 +85,6 @@ export class DailyClosureScheduler {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    console.log("[DailyClosureScheduler] Stopped");
   }
 }
 

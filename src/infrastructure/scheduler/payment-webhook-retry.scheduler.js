@@ -10,9 +10,6 @@ export class PaymentWebhookRetryScheduler {
   start() {
     if (this.isRunning) return;
     this.isRunning = true;
-    console.log(
-      "[PaymentWebhookRetryScheduler] Checking for due client webhook retries every 60 seconds.",
-    );
     void this.run();
     this.timer = setInterval(() => void this.run(), this.intervalMs);
     this.timer.unref?.();
@@ -23,11 +20,6 @@ export class PaymentWebhookRetryScheduler {
     this.runInProgress = true;
     try {
       const result = await this.service.retryDueClientWebhooks();
-      if (result?.processed > 0) {
-        console.log(
-          `[PaymentWebhookRetryScheduler] Retried ${result.processed} webhook(s) (${result.delivered} delivered, ${result.failed} failed).`,
-        );
-      }
     } catch (error) {
       console.error(
         "[PaymentWebhookRetryScheduler] Retry scan failed:",

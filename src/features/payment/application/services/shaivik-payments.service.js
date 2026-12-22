@@ -946,6 +946,42 @@ export class ShaivikPaymentsService {
     };
   }
 
+  async deleteProviderConfig({ configId, actorUserId = null }) {
+    const id = String(configId || "").trim();
+    if (!id) {
+      throw new AppError("Provider configuration ID is required.", 400, "INVALID_CONFIG_ID");
+    }
+
+    const existing = await this.repo.findProviderConfigById(id);
+    if (!existing) {
+      throw new AppError(
+        "Provider configuration not found.",
+        404,
+        "PROVIDER_CONFIG_NOT_FOUND",
+      );
+    }
+
+    await this.repo.deleteProviderConfigById(existing.id);
+
+    await this.#audit("PAYMENT_PROVIDER_DELETED", {
+      actorUserId,
+      metadata: {
+        configId: existing.id,
+        applicationId: existing.applicationId,
+        provider: existing.provider,
+        environment: existing.environment,
+      },
+    });
+
+    return {
+      deleted: true,
+      id: existing.id,
+      applicationId: existing.applicationId,
+      provider: existing.provider,
+      environment: existing.environment,
+    };
+  }
+
   // ---- Unified Payment API ----
   async createPayment({ application, input, idempotencyKey = null }) {
     if (!application?.isActive) {

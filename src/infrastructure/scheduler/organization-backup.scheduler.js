@@ -10,7 +10,6 @@ export class OrganizationBackupScheduler {
   start() {
     if (this.isRunning) return;
     this.isRunning = true;
-    console.log("[OrganizationBackupScheduler] Checking for due monthly backups every 5 minutes.");
     void this.run();
     this.timer = setInterval(() => void this.run(), this.intervalMs);
     this.timer.unref?.();
@@ -21,7 +20,6 @@ export class OrganizationBackupScheduler {
     this.runInProgress = true;
     try {
       const result = await this.service.runDueBackups();
-      if (result.completed) console.log(`[OrganizationBackupScheduler] Created ${result.completed} monthly backup(s).`);
     } catch (error) {
       console.error("[OrganizationBackupScheduler] Backup scan failed:", error?.message || error);
     } finally {

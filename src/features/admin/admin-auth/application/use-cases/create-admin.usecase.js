@@ -19,7 +19,6 @@ export class CreateAdminUseCase {
     password,
     platformRole,
     roleId,
-    permissions = [],
   }) {
     const existingUser = await this.adminAuthRepository.findByEmail(email);
 
@@ -49,13 +48,6 @@ export class CreateAdminUseCase {
     });
 
     const created = await this.adminAuthRepository.createAdmin(admin);
-
-    if (platformRole === PlatformRole.PLATFORM_MANAGER && permissions.length) {
-      await this.assignUserPermissionsUseCase.execute({
-        userId: created.id,
-        permissions,
-      });
-    }
 
     return {
       id: created.id,

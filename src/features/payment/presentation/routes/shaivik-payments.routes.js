@@ -113,6 +113,26 @@ export function requirePaymentPermission(permission) {
   };
 }
 
+export function requireTwoFactorCode(twoFactorService) {
+  return async (req, res, next) => {
+    if (!twoFactorService) {
+      return res.status(503).json({ success: false, errorCode: "TWO_FACTOR_UNAVAILABLE", message: "Two-factor authentication service is unavailable." });
+    }
+    if (!(await twoFactorService.isPaymentTwoFactorRequired())) return next();
+    const code = String(req.body?.twoFactorCode || "").trim();
+    if (!code) {
+      return res.status(401).json({ success: false, errorCode: "TWO_FACTOR_REQUIRED", message: "Enter your authenticator or recovery code to issue a refund." });
+    }
+    try {
+      await twoFactorService.verifyCodeOrRecovery(req.user?.id, code);
+      if (req.body && typeof req.body === "object") delete req.body.twoFactorCode;
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  };
+}
+
 export function createShaivikPaymentsRoutes({
   controller,
   apiAuthMiddleware,
@@ -161,7 +181,7 @@ export function createPaymentWebhookRoutes({ controller }) {
   return router;
 }
 
-export function createPlatformPaymentsRoutes({ controller, middleware = [] }) {
+export function createPlatformPaymentsRoutes({ controller, middleware = [], twoFactorService = null }) {
   const router = Router();
   if (middleware.length > 0) {
     router.use(...middleware);
@@ -178,7 +198,7 @@ export function createPlatformPaymentsRoutes({ controller, middleware = [] }) {
   router.get("/transactions/:paymentId/pdf", requirePaymentPermission(PAYMENT_PERMISSIONS.TRANSACTION_VIEW), controller.downloadAdminTransactionPdf);
   router.get("/transactions/:paymentId", requirePaymentPermission(PAYMENT_PERMISSIONS.TRANSACTION_VIEW), controller.getTransactionDetail);
   router.post("/transactions/:paymentId/reconcile", recentAuth, reconcileLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.RECONCILE), controller.reconcilePayment);
-  router.post("/transactions/:paymentId/refunds", recentAuth, refundLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.REFUND_CREATE), controller.createRefund);
+  router.post("/transactions/:paymentId/refunds", recentAuth, refundLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.REFUND_CREATE), requireTwoFactorCode(twoFactorService), controller.createRefund);
 
   router.get("/merchants", requirePaymentPermission(PAYMENT_PERMISSIONS.VIEW), controller.listMerchants);
   router.post("/merchants", recentAuth, configLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_CONFIGURE), controller.createMerchant);
@@ -192,6 +212,7 @@ export function createPlatformPaymentsRoutes({ controller, middleware = [] }) {
 
   router.get("/providers", requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_VIEW), controller.listProviders);
   router.post("/providers/:provider/toggle-all", recentAuth, configLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_CONFIGURE), controller.toggleProviderGlobally);
+  router.delete("/providers/:configId", recentAuth, configLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_CONFIGURE), controller.deleteProviderConfig);
   router.put("/applications/:id/providers/:provider", recentAuth, configLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_CONFIGURE), controller.configureProvider);
   router.post("/applications/:id/providers/:provider/test", recentAuth, providerTestLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_CONFIGURE), controller.testProviderConfig);
   router.post("/applications/:id/providers/:provider/certify", recentAuth, configLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_CONFIGURE), controller.certifyProvider);

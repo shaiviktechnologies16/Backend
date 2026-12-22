@@ -120,9 +120,12 @@ export const AppDataSource = new DataSource({
   synchronize: false,
   logging: process.env.DB_LOGGING === "true",
   extra: {
-    max: Number(process.env.DB_POOL_MAX || 3),
+    // Authentication, payment APIs, and background retry workers share this
+    // pool. Three connections is too small for concurrent admin traffic and
+    // causes pg-pool acquisition timeouts that surface as auth outages.
+    max: Number(process.env.DB_POOL_MAX || 10),
     connectionTimeoutMillis: Number(
-      process.env.DB_POOL_CONNECTION_TIMEOUT_MS || 10000,
+      process.env.DB_POOL_CONNECTION_TIMEOUT_MS || 30000,
     ),
     idleTimeoutMillis: Number(
       process.env.DB_POOL_IDLE_TIMEOUT_MS || 15000,
@@ -209,12 +212,13 @@ export const AppDataSource = new DataSource({
     OrganizationBackupOrmEntity,
   ],
 
-  migrations: [path.join(__dirname, "migrations/*.js")],
+  // Never load node:test files as TypeORM migrations during server startup.
+  migrations: [path.join(__dirname, "migrations/!(*.test).js")],
 });
 
 export function getPoolDiagnostics(dataSource = AppDataSource) {
   const pool = dataSource.driver?.master;
-  const configuredMax = Number(process.env.DB_POOL_MAX || 3);
+  const configuredMax = Number(process.env.DB_POOL_MAX || 10);
   if (!pool) {
     return {
       initialized: false,

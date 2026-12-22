@@ -15,7 +15,7 @@ import {
 } from "./common/utils/workspace-event-emitter.js";
 import { validatePaymentEnvironment } from "./features/payment/infrastructure/services/payment-env-validator.js";
 
-const { port, name, version } = appConfig;
+const { port } = appConfig;
 
 let isShuttingDown = false;
 
@@ -176,11 +176,9 @@ async function bootstrap() {
     validateProductionEnvironment();
     await AppDataSource.initialize();
     registerPoolDiagnostics(AppDataSource);
-    console.log("✅ PostgreSQL connected");
 
     if (process.env.RUN_MIGRATIONS !== "false") {
       await AppDataSource.runMigrations();
-      console.log("✅ Migrations synchronized");
     } else {
       console.log(
         "ℹ️ Skipping migrations synchronization (RUN_MIGRATIONS=false)",
@@ -200,7 +198,6 @@ async function bootstrap() {
           );
         }
       }
-      console.log("✅ Redis connected");
     } catch (redisErr) {
       if (process.env.NODE_ENV === "production") throw redisErr;
       console.warn("⚠️ Redis startup warning:", redisErr?.message || redisErr);
@@ -208,7 +205,6 @@ async function bootstrap() {
     }
 
     const server = app.listen(port, "0.0.0.0", () => {
-      console.log(`${name} v${version} is running on port ${port}`);
       if (process.env.ENABLE_DAILY_CLOSURE_SCHEDULER !== "false") {
         try {
           dailyClosureScheduler.start();

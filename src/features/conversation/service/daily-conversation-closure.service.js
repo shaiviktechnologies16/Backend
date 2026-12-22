@@ -130,21 +130,9 @@ export class DailyConversationClosureService {
     const startedAt = Date.now();
     const { dateStr, startOfDayUtc, timeZone } = this.getBusinessDayBoundary();
 
-    console.log("[DailyClosure] INITIATED", {
-      businessDate: dateStr,
-      startOfDayUtc: startOfDayUtc.toISOString(),
-      timeZone,
-      excludeHumanActive: this.excludeHumanActive,
-      force,
-      dryRun,
-    });
-
     if (!force) {
       const lockAcquired = await this.acquireLock(dateStr);
       if (!lockAcquired) {
-        console.log("[DailyClosure] SKIPPED - Job has already run or is currently running for today", {
-          businessDate: dateStr,
-        });
         return {
           success: true,
           skipped: true,
@@ -164,12 +152,6 @@ export class DailyConversationClosureService {
         beforeDate: startOfDayUtc,
       }),
     ]);
-
-    console.log("[DailyClosure] ELIGIBILITY_ASSESSMENT", {
-      initialEligible,
-      skippedHumanActive,
-      excludeHumanActive: this.excludeHumanActive,
-    });
 
     if (dryRun) {
       return {
@@ -198,8 +180,6 @@ export class DailyConversationClosureService {
       if (!eligibleBatch || eligibleBatch.length === 0) {
         break;
       }
-
-      console.log(`[DailyClosure] Processing batch #${batchNumber} with ${eligibleBatch.length} conversations`);
 
       const closedInBatch = await this.transactionRunner(async (queryRunner) => {
         const manager = queryRunner.manager;
@@ -237,15 +217,6 @@ export class DailyConversationClosureService {
     }
 
     const durationMs = Date.now() - startedAt;
-
-    console.log("[DailyClosure] COMPLETED", {
-      businessDate: dateStr,
-      startOfDayUtc: startOfDayUtc.toISOString(),
-      closedCount,
-      skippedHumanActive,
-      batchesProcessed: batchNumber,
-      durationMs,
-    });
 
     return {
       success: true,

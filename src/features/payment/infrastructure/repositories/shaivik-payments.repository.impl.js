@@ -103,6 +103,12 @@ export class ShaivikPaymentsRepositoryImpl {
     await this.providerConfigs.update({ id }, data);
     return this.providerConfigs.findOne({ where: { id } });
   }
+  async findProviderConfigById(id) {
+    return this.providerConfigs.findOne({ where: { id } });
+  }
+  async deleteProviderConfigById(id) {
+    return this.providerConfigs.delete({ id });
+  }
   async listProviderConfigs(filter = {}) {
     const where = {};
     if (filter.applicationId) where.applicationId = filter.applicationId;

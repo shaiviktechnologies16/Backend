@@ -15,6 +15,16 @@ export default function createAdminRoutes(
   const router = Router();
 
   const authMiddleware = authenticate(userRepository, jwtService);
+  const requirePlatformAdmin = (req, res, next) => {
+    if (!["PLATFORM_ADMIN", "SUPER_ADMIN"].includes(String(req.user?.platformRole || '').toUpperCase())) {
+      return res.status(403).json({
+        success: false,
+        errorCode: 'PLATFORM_ADMIN_REQUIRED',
+        message: 'Only a Platform Admin can manage Platform Manager permissions.',
+      });
+    }
+    return next();
+  };
 
   router.get(
     "/dashboard",
@@ -123,6 +133,7 @@ export default function createAdminRoutes(
   router.patch(
     "/admins/:id/permissions",
     authMiddleware,
+    requirePlatformAdmin,
     requirePermission({
       getUserPermissionsUseCase,
       workspaceMemberPermissionRepository,

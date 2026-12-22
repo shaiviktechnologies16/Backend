@@ -338,6 +338,12 @@ app.use(
   }),
 );
 
+const adminTwoFactorService = new AdminTwoFactorService({
+  dataSource: AppDataSource,
+  encryptionService: paymentModule.paymentEncryptionService,
+});
+adminAuthModule.adminLoginUseCase.adminTwoFactorService = adminTwoFactorService;
+
 // Platform Admin — Shaivik Payments Management
 app.use(
   "/api/v1/platform/payments",
@@ -349,6 +355,7 @@ app.use(
         PlatformRole.PLATFORM_ADMIN,
       ]),
     ],
+    twoFactorService: adminTwoFactorService,
   }),
 );
 
@@ -780,11 +787,6 @@ app.use(
   }),
 );
 
-const adminTwoFactorService = new AdminTwoFactorService({
-  dataSource: AppDataSource,
-  encryptionService: paymentModule.paymentEncryptionService,
-});
-adminAuthModule.adminLoginUseCase.adminTwoFactorService = adminTwoFactorService;
 if (paymentModule.shaivikPaymentsService) {
   paymentModule.shaivikPaymentsService.twoFactorLoginChallengeEnabled = true;
   paymentModule.shaivikPaymentsService.csrfProtectionEnabled = true;

@@ -134,6 +134,23 @@ export class AdminTwoFactorService {
     return Boolean(row && row.enabled && row.secret_encrypted);
   }
 
+  async isLoginTwoFactorRequired(userId) {
+    const rows = await this.dataSource.query(
+      `SELECT config_value FROM platform_configs WHERE config_key = $1 LIMIT 1`,
+      ["PLATFORM_LOGIN_2FA_ENABLED"],
+    );
+    if (String(rows[0]?.config_value || "").trim().toLowerCase() === "false") return false;
+    return this.isEnabled(userId);
+  }
+
+  async isPaymentTwoFactorRequired() {
+    const rows = await this.dataSource.query(
+      `SELECT config_value FROM platform_configs WHERE config_key = $1 LIMIT 1`,
+      ["PAYMENT_ACTION_2FA_ENABLED"],
+    );
+    return String(rows[0]?.config_value || "true").trim().toLowerCase() !== "false";
+  }
+
   async getStatus(userId) {
     const row = await this.#getRow(userId);
     const recoveryCount = Array.isArray(row?.recovery_codes_hash)

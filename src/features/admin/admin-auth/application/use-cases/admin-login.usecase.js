@@ -92,7 +92,7 @@ export class AdminLoginUseCase {
     // Step 1 of 2FA login: NEVER issue full session/access/refresh tokens until TOTP succeeds
     if (
       this.adminTwoFactorService &&
-      (await this.adminTwoFactorService.isEnabled(admin.id))
+      (await this.adminTwoFactorService.isLoginTwoFactorRequired(admin.id))
     ) {
       const challengeToken = this.jwtService.generateTwoFactorChallengeToken({
         userId: admin.id,
