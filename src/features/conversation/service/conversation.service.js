@@ -1056,7 +1056,12 @@ export class ConversationService {
         const approvedUrl = String(
           process.env.SHAIVIK_MAIN_WEBSITE_URL || "https://shaiviktechnologies.in",
         ).trim();
-        const fetched = await websiteFetcherService.fetch(approvedUrl);
+        const fetched = await Promise.race([
+          websiteFetcherService.fetch(approvedUrl),
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ status: "TIMEOUT" }), 500),
+          ),
+        ]);
         if (fetched?.content || fetched?.images?.length) {
           websiteFallback = {
             id: "shaivik-website-fallback",
