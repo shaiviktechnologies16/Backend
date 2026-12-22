@@ -10,8 +10,17 @@ const twoFactorRateLimit = createPublicRateLimit({
 export function createAdminTwoFactorRoutes({
   twoFactorService,
   authMiddleware,
+  adminAuthController = null,
 }) {
   const router = Router();
+
+  if (adminAuthController?.verifyTwoFactorChallenge) {
+    router.post(
+      "/challenge",
+      twoFactorRateLimit,
+      adminAuthController.verifyTwoFactorChallenge.bind(adminAuthController),
+    );
+  }
 
   router.get("/status", authMiddleware, async (req, res, next) => {
     try {

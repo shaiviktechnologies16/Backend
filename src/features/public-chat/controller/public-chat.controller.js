@@ -7,13 +7,7 @@ import { writeEvent } from "../../../common/utils/sse.js";
 import { Logger } from "../../../common/utils/logger.js";
 
 const getClientIpHash = (req) => {
-  const forwardedFor = req.headers["x-forwarded-for"];
-
-  const ipAddress =
-    typeof forwardedFor === "string"
-      ? forwardedFor.split(",")[0].trim()
-      : req.ip || req.socket?.remoteAddress || "unknown";
-
+  const ipAddress = req.ip || req.socket?.remoteAddress || "unknown";
   const userAgent = req.headers["user-agent"] || "unknown-agent";
 
   const hybridClientIdentifier = `${ipAddress}|${userAgent}`;
@@ -323,28 +317,10 @@ export const createPublicChatController = ({
         ) {
           message =
             "The AI service is temporarily unavailable. Please try again shortly.";
-        } else if (error instanceof Error && error.message) {
-          if (
-            /500|502|503|504|520|524|530|status\s*5\d\d|internal\s*server\s*error|bad\s*gateway/i.test(
-              error.message,
-            )
-          ) {
-            message =
-              "The AI service is temporarily unavailable. Please try again shortly.";
-          } else {
-            message = error.message;
-          }
-        } else if (typeof error === "string") {
-          if (
-            /500|502|503|504|520|524|530|status\s*5\d\d|internal\s*server\s*error|bad\s*gateway/i.test(
-              error,
-            )
-          ) {
-            message =
-              "The AI service is temporarily unavailable. Please try again shortly.";
-          } else {
-            message = error;
-          }
+        } else if (error?.isOperational && error.message) {
+          message = error.message;
+        } else {
+          message = "Unable to process this request right now. Please try again shortly.";
         }
 
         if (!res.writableEnded) {

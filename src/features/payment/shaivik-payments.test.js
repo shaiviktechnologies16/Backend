@@ -1416,3 +1416,58 @@ test("onPaymentRefunded fires dynamically on full refund and explicit partial-re
   assert.equal(revokedCalls[1].paymentId, p2.paymentId);
   assert.equal(revokedCalls[1].info.nextStatus, "REFUNDED");
 });
+
+test("setProviderEnabledGlobally disables and re-enables a provider across ALL applications and environments", async () => {
+  const env = createInMemoryEnv();
+  const m = await env.service.createMerchant({ name: "Global Toggle Corp" });
+  const appLive = (await env.service.createApplication({
+    merchantId: m.id,
+    name: "Main Platform",
+    environment: "TEST",
+  })).application;
+  await env.repo.updateApplication(appLive.id, { environment: "LIVE" });
+  const appTest = (await env.service.createApplication({
+    merchantId: m.id,
+    name: "UPI Test App",
+    environment: "TEST",
+  })).application;
+
+  await env.service.configureProvider({
+    applicationId: appLive.id,
+    provider: "RAZORPAY",
+    input: { environment: "LIVE", keyId: "rzp_live_12345678", keySecret: "sec_live", isActive: true },
+  });
+  await env.service.configureProvider({
+    applicationId: appLive.id,
+    provider: "RAZORPAY",
+    input: { environment: "TEST", keyId: "rzp_test_12345678", keySecret: "sec_test", isActive: true },
+  });
+  await env.service.configureProvider({
+    applicationId: appTest.id,
+    provider: "RAZORPAY",
+    input: { environment: "TEST", keyId: "rzp_test_87654321", keySecret: "sec_test2", isActive: true },
+  });
+
+  // Disable globally
+  const disabled = await env.service.setProviderEnabledGlobally({
+    provider: "RAZORPAY",
+    isActive: false,
+    actorUserId: "admin-1",
+  });
+  assert.equal(disabled.updatedCount, 3);
+  assert.equal(disabled.isActive, false);
+  const afterDisable = await env.service.listProviderConfigs({ provider: "RAZORPAY" });
+  assert.equal(afterDisable.every((c) => !c.isActive && c.healthStatus === "DISABLED"), true);
+  assert.equal((await env.service.router.getCandidateConfigs({ ...appLive, environment: "LIVE" })).length, 0);
+
+  // Re-enable globally
+  const enabled = await env.service.setProviderEnabledGlobally({
+    provider: "RAZORPAY",
+    isActive: true,
+    actorUserId: "admin-1",
+  });
+  assert.equal(enabled.updatedCount, 3);
+  assert.equal(enabled.isActive, true);
+  const afterEnable = await env.service.listProviderConfigs({ provider: "RAZORPAY" });
+  assert.equal(afterEnable.every((c) => c.isActive), true);
+});

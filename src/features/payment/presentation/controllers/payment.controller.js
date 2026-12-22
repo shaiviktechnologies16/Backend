@@ -21,7 +21,19 @@ function resolveOrganizationId(req) {
     );
   }
 
-  if (contextOrganizationId) return contextOrganizationId;
+  if (contextOrganizationId) {
+    if (!isPlatformOperator) {
+      const memberRole = String(req.context?.membership?.role || "").toUpperCase();
+      if (memberRole && memberRole !== "OWNER" && memberRole !== "ADMIN") {
+        throw new AppError(
+          "Only organization owners or administrators can manage billing and payments.",
+          403,
+          "BILLING_ADMIN_REQUIRED",
+        );
+      }
+    }
+    return contextOrganizationId;
+  }
   if (isPlatformOperator) return requestedOrganizationId;
 
   throw new AppError(

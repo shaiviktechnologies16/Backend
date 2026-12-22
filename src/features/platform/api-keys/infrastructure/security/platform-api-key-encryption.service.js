@@ -4,19 +4,75 @@ import envConfig from "../../../../../config/env.config.js";
 const ENCRYPTION_ALGORITHM_GCM = "aes-256-gcm";
 const ENCRYPTION_ALGORITHM_CBC_LEGACY = "aes-256-cbc";
 const INITIALIZATION_VECTOR_BYTE_LENGTH_GCM = 12;
+const V2_PREFIX = "v2:";
+
+function deriveKey(secretString) {
+  return crypto.createHash("sha256").update(secretString).digest();
+}
+
+function decryptPayloadWithKey(payloadString, keyBuffer) {
+  const parts = payloadString.split(":");
+
+  if (parts.length === 3) {
+    const [ivHex, authTagHex, encryptedHex] = parts;
+    if (!ivHex || !authTagHex || !encryptedHex) {
+      throw new Error("Invalid encrypted API key.");
+    }
+    const decipher = crypto.createDecipheriv(
+      ENCRYPTION_ALGORITHM_GCM,
+      keyBuffer,
+      Buffer.from(ivHex, "hex"),
+    );
+    decipher.setAuthTag(Buffer.from(authTagHex, "hex"));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(encryptedHex, "hex")),
+      decipher.final(),
+    ]);
+    return decrypted.toString("utf8");
+  }
+
+  if (parts.length === 2) {
+    const [ivHex, encryptedHex] = parts;
+    if (!ivHex || !encryptedHex) {
+      throw new Error("Invalid encrypted API key.");
+    }
+    const decipher = crypto.createDecipheriv(
+      ENCRYPTION_ALGORITHM_CBC_LEGACY,
+      keyBuffer,
+      Buffer.from(ivHex, "hex"),
+    );
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(encryptedHex, "hex")),
+      decipher.final(),
+    ]);
+    return decrypted.toString("utf8");
+  }
+
+  throw new Error("Invalid encrypted API key.");
+}
 
 export class PlatformApiKeyEncryptionService {
-  constructor() {
-    const encryptionSecretKeyString = envConfig.security.apiKeyEncryptionSecret;
+  constructor({ primarySecret = null, legacySecret = null, writeVersion = null } = {}) {
+    const v2Env = process.env.API_KEY_ENCRYPTION_SECRET_V2;
+    const v1Env = process.env.API_KEY_ENCRYPTION_SECRET_V1;
+    const resolvedPrimary = primarySecret ?? v2Env ?? envConfig.security.apiKeyEncryptionSecret;
+    const resolvedLegacy =
+      legacySecret ?? v1Env ?? (v2Env ? envConfig.security.apiKeyEncryptionSecret : null);
 
-    if (!encryptionSecretKeyString) {
+    if (!resolvedPrimary) {
       throw new Error("API_KEY_ENCRYPTION_SECRET is not configured.");
     }
 
-    this.encryptionSecretBufferKey = crypto
-      .createHash("sha256")
-      .update(encryptionSecretKeyString)
-      .digest();
+    this.encryptionSecretBufferKey = deriveKey(resolvedPrimary);
+    this.legacySecretBufferKey =
+      resolvedLegacy && resolvedLegacy !== resolvedPrimary
+        ? deriveKey(resolvedLegacy)
+        : null;
+    this.writeVersion = writeVersion || (v2Env || primarySecret ? "v2" : "v1");
+  }
+
+  isV2(value) {
+    return typeof value === "string" && value.startsWith(V2_PREFIX);
   }
 
   encrypt(plainTextApiKeyString) {
@@ -40,13 +96,8 @@ export class PlatformApiKeyEncryptionService {
     ]);
 
     const authenticationTagBuffer = gcmCipherInstance.getAuthTag();
-
-    const initializationVectorHex =
-      randomInitializationVectorBuffer.toString("hex");
-    const authenticationTagHex = authenticationTagBuffer.toString("hex");
-    const encryptedDataChunkHex = encryptedDataChunkBuffer.toString("hex");
-
-    return `${initializationVectorHex}:${authenticationTagHex}:${encryptedDataChunkHex}`;
+    const core = `${randomInitializationVectorBuffer.toString("hex")}:${authenticationTagBuffer.toString("hex")}:${encryptedDataChunkBuffer.toString("hex")}`;
+    return this.writeVersion === "v2" ? `${V2_PREFIX}${core}` : core;
   }
 
   decrypt(encryptedApiKeyPayloadString) {
@@ -57,61 +108,26 @@ export class PlatformApiKeyEncryptionService {
       throw new Error("Invalid encrypted API key.");
     }
 
-    const encryptedPayloadPartsList = encryptedApiKeyPayloadString.split(":");
-
-    if (encryptedPayloadPartsList.length === 3) {
-      const [
-        initializationVectorHex,
-        authenticationTagHex,
-        encryptedDataChunkHex,
-      ] = encryptedPayloadPartsList;
-
-      if (
-        !initializationVectorHex ||
-        !authenticationTagHex ||
-        !encryptedDataChunkHex
-      ) {
-        throw new Error("Invalid encrypted API key.");
-      }
-
-      const gcmDecipherInstance = crypto.createDecipheriv(
-        ENCRYPTION_ALGORITHM_GCM,
+    if (this.isV2(encryptedApiKeyPayloadString)) {
+      return decryptPayloadWithKey(
+        encryptedApiKeyPayloadString.slice(V2_PREFIX.length),
         this.encryptionSecretBufferKey,
-        Buffer.from(initializationVectorHex, "hex"),
       );
-
-      gcmDecipherInstance.setAuthTag(Buffer.from(authenticationTagHex, "hex"));
-
-      const decryptedDataChunkBuffer = Buffer.concat([
-        gcmDecipherInstance.update(Buffer.from(encryptedDataChunkHex, "hex")),
-        gcmDecipherInstance.final(),
-      ]);
-
-      return decryptedDataChunkBuffer.toString("utf8");
     }
 
-    if (encryptedPayloadPartsList.length === 2) {
-      const [initializationVectorHex, encryptedDataChunkHex] =
-        encryptedPayloadPartsList;
-
-      if (!initializationVectorHex || !encryptedDataChunkHex) {
-        throw new Error("Invalid encrypted API key.");
-      }
-
-      const cbcDecipherInstance = crypto.createDecipheriv(
-        ENCRYPTION_ALGORITHM_CBC_LEGACY,
+    try {
+      return decryptPayloadWithKey(
+        encryptedApiKeyPayloadString,
         this.encryptionSecretBufferKey,
-        Buffer.from(initializationVectorHex, "hex"),
       );
-
-      const decryptedLegacyBuffer = Buffer.concat([
-        cbcDecipherInstance.update(Buffer.from(encryptedDataChunkHex, "hex")),
-        cbcDecipherInstance.final(),
-      ]);
-
-      return decryptedLegacyBuffer.toString("utf8");
+    } catch (primaryErr) {
+      if (this.legacySecretBufferKey) {
+        return decryptPayloadWithKey(
+          encryptedApiKeyPayloadString,
+          this.legacySecretBufferKey,
+        );
+      }
+      throw primaryErr;
     }
-
-    throw new Error("Invalid encrypted API key.");
   }
 }

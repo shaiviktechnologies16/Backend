@@ -78,7 +78,11 @@ export class OrganizationDataExportService {
     const baseName = `${safeSlug}-${format === "json" ? "backup" : "export"}-${date}`;
     if (format === "json") return { filename: `${baseName}.json`, contentType: "application/json; charset=utf-8", body: JSON.stringify(snapshot, null, 2) };
     if (format === "csv") {
-      const quote = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+      const quote = (value) => {
+        const raw = String(value ?? "");
+        const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+        return `"${neutralized.replace(/"/g, '""')}"`;
+      };
       const lines = ["table,id,record"];
       for (const [table, rows] of Object.entries(snapshot.tables)) {
         for (const row of rows) lines.push([table, row.id, JSON.stringify(row)].map(quote).join(","));

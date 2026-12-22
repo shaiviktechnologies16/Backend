@@ -15,9 +15,22 @@ const imageExtensionForMimeType = (mimeType) =>
     "image/x-icon": ".ico",
   })[mimeType] || ".img";
 
+const ALLOWED_IMAGE_EXTENSIONS = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".gif",
+  ".webp",
+  ".avif",
+  ".bmp",
+  ".tif",
+  ".tiff",
+  ".ico",
+]);
+
 export const createSerializedImageName = (serial, originalName, mimeType) => {
   const suppliedExtension = path.extname(originalName || "").toLowerCase();
-  const extension = /^\.[a-z0-9]{1,10}$/.test(suppliedExtension)
+  const extension = ALLOWED_IMAGE_EXTENSIONS.has(suppliedExtension)
     ? suppliedExtension
     : imageExtensionForMimeType(mimeType);
   return `${serial}${extension}`;

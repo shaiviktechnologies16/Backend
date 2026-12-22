@@ -447,7 +447,13 @@ test("production activation gate blocks LIVE activation until required security 
 
   // When certification + 2FA flag + valid prod env are satisfied -> READY
   const prev2fa = process.env.PAYMENT_2FA_ENABLED;
+  const prevRecentAuth = process.env.PAYMENT_ENFORCE_RECENT_AUTH;
   process.env.PAYMENT_2FA_ENABLED = "true";
+  process.env.PAYMENT_ENFORCE_RECENT_AUTH = "true";
+  env.service.twoFactorLoginChallengeEnabled = true;
+  env.service.csrfProtectionEnabled = true;
+  env.service.securityHeadersEnabled = true;
+  env.service.rateLimitingEnabled = true;
   const cfg = await env.repo.findProviderConfig({ applicationId: application.id, provider: "RAZORPAY" });
   await env.repo.updateProviderConfigById(cfg.id, { certificationStatus: "SANDBOX_VALIDATED" });
   try {
@@ -456,6 +462,8 @@ test("production activation gate blocks LIVE activation until required security 
   } finally {
     if (prev2fa === undefined) delete process.env.PAYMENT_2FA_ENABLED;
     else process.env.PAYMENT_2FA_ENABLED = prev2fa;
+    if (prevRecentAuth === undefined) delete process.env.PAYMENT_ENFORCE_RECENT_AUTH;
+    else process.env.PAYMENT_ENFORCE_RECENT_AUTH = prevRecentAuth;
   }
 });
 

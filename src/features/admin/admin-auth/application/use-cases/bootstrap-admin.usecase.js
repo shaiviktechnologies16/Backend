@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { AppError } from "../../../../../common/errors/AppError.js";
 import { User } from "../../../../auth/entity/user.entity.js";
 import { PlatformRole } from "../../../domain/constants/platform-role.js";
@@ -19,7 +20,16 @@ export class BootstrapAdminUseCase {
   }
 
   async execute({ setupToken, name, email, password }) {
-    if (!setupToken || setupToken !== envConfig.security.adminSetupToken) {
+    const expectedToken = String(envConfig.security.adminSetupToken || "").trim();
+    const providedToken = String(setupToken || "");
+    const expectedBuf = Buffer.from(expectedToken, "utf8");
+    const providedBuf = Buffer.from(providedToken, "utf8");
+    if (
+      !expectedToken ||
+      !providedToken ||
+      expectedBuf.length !== providedBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, providedBuf)
+    ) {
       throw new AppError(
         "Invalid admin setup token.",
         401,

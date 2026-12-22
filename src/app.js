@@ -3,6 +3,7 @@ import fs from "fs";
 import helmet from "helmet";
 import cors from "cors";
 import { configureCorsPolicy } from "./config/cors.config.js";
+import { createCsrfOriginMiddleware } from "./common/middleware/csrf-origin.middleware.js";
 import { sanitizeRequestBodyMiddleware } from "./common/middleware/sanitize-input.middleware.js";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -154,6 +155,11 @@ const publicAnalyticsRateLimit = createPublicRateLimit({
   maxAttempts: 120,
   windowSeconds: 60,
 });
+const publicWebsiteRateLimit = createPublicRateLimit({
+  keyPrefix: "public:website",
+  maxAttempts: 120,
+  windowSeconds: 60,
+});
 const evolutionWebhookAuthMiddleware = createEvolutionWebhookAuthMiddleware(
   envConfig.evolution.webhookSecret,
 );
@@ -213,6 +219,7 @@ const requireTtsManagePermission = requirePermission({
 
 const corsMiddleware = configureCorsPolicy();
 app.use(corsMiddleware);
+app.use(createCsrfOriginMiddleware());
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" },
@@ -703,11 +710,13 @@ app.use(
 
 app.use(
   "/api/v1/public/websites",
+  publicWebsiteRateLimit,
   createPublicWebsiteRoutes({ controller: websiteCmsModule.controller }),
 );
 
 app.use(
   "/api/v1/public/sites",
+  publicWebsiteRateLimit,
   createPublicSiteRoutes({ controller: websiteCmsModule.controller }),
 );
 
@@ -775,17 +784,30 @@ const adminTwoFactorService = new AdminTwoFactorService({
   dataSource: AppDataSource,
   encryptionService: paymentModule.paymentEncryptionService,
 });
+adminAuthModule.adminLoginUseCase.adminTwoFactorService = adminTwoFactorService;
+if (paymentModule.shaivikPaymentsService) {
+  paymentModule.shaivikPaymentsService.twoFactorLoginChallengeEnabled = true;
+  paymentModule.shaivikPaymentsService.csrfProtectionEnabled = true;
+  paymentModule.shaivikPaymentsService.securityHeadersEnabled = true;
+  paymentModule.shaivikPaymentsService.rateLimitingEnabled = true;
+}
 
 app.use(
   "/api/v1/admin/auth/2fa",
   createAdminTwoFactorRoutes({
     twoFactorService: adminTwoFactorService,
     authMiddleware,
+    adminAuthController: adminAuthModule.adminAuthController,
   }),
 );
 
 app.use(
   "/api/v1/admin",
+  authMiddleware,
+  requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
+    PlatformRole.PLATFORM_ADMIN,
+    PlatformRole.PLATFORM_MANAGER,
+  ]),
   createAdminRoutes(
     adminModule.adminController,
     adminModule.userRepository,

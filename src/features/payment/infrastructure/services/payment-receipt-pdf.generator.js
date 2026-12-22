@@ -43,6 +43,19 @@ function fmtMoney(amount, currency = "INR", hasUnicodeFont = false) {
   return `${String(currency || "INR").toUpperCase()} ${formatted}`;
 }
 
+function maskEmail(email) {
+  const value = String(email || "").trim();
+  const at = value.indexOf("@");
+  if (at <= 0) return "";
+  return `${value[0]}***${value.slice(at)}`;
+}
+
+function maskPhone(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (digits.length < 4) return "";
+  return `••••••${digits.slice(-4)}`;
+}
+
 function fmtDate(value) {
   if (!value) return "N/A";
   const d = new Date(value);
@@ -190,12 +203,18 @@ export async function generatePaymentReceiptPdf({
         .fontSize(11)
         .font(fontBold)
         .text(payment.customerName || "Valued Customer", 48, currentY + 23, { width: 236, lineBreak: false, ellipsis: true });
+      const displayEmail = includeProviderIds
+        ? payment.customerEmail || merchant?.email || ""
+        : maskEmail(payment.customerEmail || merchant?.email || "");
+      const displayPhone = includeProviderIds
+        ? payment.customerPhone || "India"
+        : maskPhone(payment.customerPhone) || "India";
       doc
         .fillColor(secondaryColor)
         .fontSize(9)
         .font(fontRegular)
-        .text(payment.customerEmail || merchant?.email || "", 48, currentY + 39, { width: 236 })
-        .text(payment.customerPhone || "India", 48, currentY + 53, { width: 236 });
+        .text(displayEmail, 48, currentY + 39, { width: 236 })
+        .text(displayPhone, 48, currentY + 53, { width: 236 });
 
       // Application summary card on right
       doc.roundedRect(310, currentY, 249, 74, 8).fill(lightBg).strokeColor(borderColor).stroke();
@@ -209,8 +228,22 @@ export async function generatePaymentReceiptPdf({
         .fillColor(secondaryColor)
         .fontSize(8.5)
         .font(fontRegular)
-        .text(`App: ${application?.name || "Shaivik AI Platform"}`, 322, currentY + 41, { width: 225 })
-        .text(`Environment: ${payment.environment || "TEST"}`, 322, currentY + 54, { width: 225 });
+        .text(
+          includeProviderIds
+            ? `App: ${application?.name || "Shaivik AI Platform"}`
+            : "Channel: Shaivik Pay",
+          322,
+          currentY + 41,
+          { width: 225 },
+        )
+        .text(
+          includeProviderIds
+            ? `Environment: ${payment.environment || "TEST"}`
+            : "Verified Payment Receipt",
+          322,
+          currentY + 54,
+          { width: 225 },
+        );
 
       // --- 4. FAILURE / STATUS CALLOUT (for FAILED / CANCELLED / EXPIRED) ---
       currentY = 324;

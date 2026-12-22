@@ -65,14 +65,29 @@ export class RefreshTokenUseCase {
       throw new AppError("User not found.", 404, "USER_NOT_FOUND");
     }
 
+    if (admin.isActive === false) {
+      await this.adminSessionRepository.deleteByRefreshTokenHash(
+        refreshTokenHash,
+      );
+      throw new AppError(
+        "Your account has been disabled. Contact administrator.",
+        403,
+        "ACCOUNT_DISABLED",
+      );
+    }
+
+    const originalAuthTime = payload.authTime ?? payload.auth_time ?? payload.iat ?? null;
+
     const newAccessToken = await this.jwtService.generateAccessToken({
       userId: admin.id,
       email: admin.email,
       platformRole: admin.platformRole,
+      ...(originalAuthTime !== null ? { authTime: originalAuthTime } : {}),
     });
 
     const newRefreshToken = await this.jwtService.generateRefreshToken({
       userId: admin.id,
+      ...(originalAuthTime !== null ? { authTime: originalAuthTime } : {}),
     });
 
     const newRefreshTokenHash = this.tokenHashService.hash(newRefreshToken);

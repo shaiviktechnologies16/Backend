@@ -46,6 +46,10 @@ import {
 } from "../../domain/services/payment-security.utils.js";
 import { logPaymentEvent } from "../../domain/services/payment-logger.js";
 import {
+  resolveSafeHttpTarget,
+  safeHttpRequest,
+} from "../../../../common/utils/safe-http-request.util.js";
+import {
   UpiProviderRouter,
   isSafePreInitiationError,
 } from "./upi-provider-router.service.js";
@@ -94,6 +98,11 @@ export class ShaivikPaymentsService {
     this.onPaymentSuccess = onPaymentSuccess;
     this.onPaymentRefunded = onPaymentRefunded;
     this._lastQrPollAt = new Map();
+    this._refundLocks = new Map();
+    this.twoFactorLoginChallengeEnabled = false;
+    this.csrfProtectionEnabled = false;
+    this.securityHeadersEnabled = false;
+    this.rateLimitingEnabled = false;
     this.router = new UpiProviderRouter({
       repository,
       providerFactory,
@@ -868,6 +877,73 @@ export class ShaivikPaymentsService {
   async listProviderConfigs(filter = {}) {
     const configs = await this.repo.listProviderConfigs(filter);
     return configs.map((c) => this.#safeProviderConfig(c));
+  }
+
+  async setProviderEnabledGlobally({ provider, isActive, actorUserId = null }) {
+    const normalizedProvider = normalizeProviderName(provider);
+    const nextActive = Boolean(isActive);
+    const allConfigs = await this.repo.listProviderConfigs({ provider: normalizedProvider });
+
+    if (allConfigs.length === 0) {
+      throw new AppError(
+        `No saved configurations found for ${normalizedProvider}.`,
+        404,
+        "PROVIDER_NOT_FOUND",
+      );
+    }
+
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const updated = [];
+
+    for (const cfg of allConfigs) {
+      if (nextActive) {
+        const creds = this.router.decryptCredentials(cfg);
+        if (!hasRequiredCredentials(normalizedProvider, creds)) {
+          skippedCount += 1;
+          continue;
+        }
+        const saved = await this.repo.updateProviderConfigById(cfg.id, {
+          isActive: true,
+          healthStatus: cfg.healthStatus === "HEALTHY" ? "HEALTHY" : "CONFIGURED",
+        });
+        updated.push(this.#safeProviderConfig(saved || { ...cfg, isActive: true }));
+        updatedCount += 1;
+      } else {
+        const saved = await this.repo.updateProviderConfigById(cfg.id, {
+          isActive: false,
+          healthStatus: "DISABLED",
+        });
+        updated.push(this.#safeProviderConfig(saved || { ...cfg, isActive: false, healthStatus: "DISABLED" }));
+        updatedCount += 1;
+      }
+    }
+
+    if (nextActive && updatedCount === 0) {
+      throw new AppError(
+        `Cannot enable ${normalizedProvider}: required credentials are missing on all applications.`,
+        400,
+        "PROVIDER_CREDENTIALS_MISSING",
+      );
+    }
+
+    await this.#audit("PAYMENT_PROVIDER_GLOBAL_TOGGLED", {
+      actorUserId,
+      metadata: {
+        provider: normalizedProvider,
+        isActive: nextActive,
+        updatedCount,
+        skippedCount,
+      },
+    });
+
+    return {
+      provider: normalizedProvider,
+      isActive: nextActive,
+      updatedCount,
+      skippedCount,
+      configs: updated,
+    };
   }
 
   // ---- Unified Payment API ----
@@ -1652,6 +1728,16 @@ export class ShaivikPaymentsService {
   }
 
   async simulateTestPayment(paymentId, outcome = "SUCCESS") {
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.PAYMENT_ALLOW_TEST_SIMULATION !== "true"
+    ) {
+      throw new AppError(
+        "Test payment simulation is disabled in production.",
+        403,
+        "TEST_SIMULATION_FORBIDDEN",
+      );
+    }
     const payment = await this.repo.findPaymentByPublicId(paymentId);
     if (!payment) throw new AppError("Payment not found.", 404, "PAYMENT_NOT_FOUND");
 
@@ -1659,7 +1745,14 @@ export class ShaivikPaymentsService {
       payment.selectedProvider || payment.provider,
     );
     const environment = String(payment.environment || "TEST").toUpperCase();
-    if (providerName !== PAYMENT_PROVIDERS.RAZORPAY || environment !== "TEST") {
+    const owningApp = this.repo.findApplicationById
+      ? await this.repo.findApplicationById(payment.applicationId)
+      : null;
+    if (
+      providerName !== PAYMENT_PROVIDERS.RAZORPAY ||
+      environment !== "TEST" ||
+      (owningApp && String(owningApp.environment || "").toUpperCase() === "LIVE")
+    ) {
       throw new AppError(
         "Test payment simulation is strictly restricted to Razorpay TEST mode.",
         403,
@@ -1722,9 +1815,16 @@ export class ShaivikPaymentsService {
       typeof payment.providerReference === "string" &&
       payment.providerReference.startsWith("qr_")
     ) {
+      const nowMs = Date.now();
+      if (this._lastQrPollAt.size > 1000) {
+        for (const [key, ts] of this._lastQrPollAt) {
+          if (nowMs - ts > 5 * 60 * 1000) this._lastQrPollAt.delete(key);
+        }
+        if (this._lastQrPollAt.size > 2000) this._lastQrPollAt.clear();
+      }
       const lastPolled = this._lastQrPollAt.get(payment.paymentId) || 0;
-      if (Date.now() - lastPolled >= 2500) {
-        this._lastQrPollAt.set(payment.paymentId, Date.now());
+      if (nowMs - lastPolled >= 2500) {
+        this._lastQrPollAt.set(payment.paymentId, nowMs);
         try {
           const { adapter } = await this.router.resolveLockedProvider(payment);
           if (typeof adapter.getQrPayments === "function") {
@@ -1781,6 +1881,13 @@ export class ShaivikPaymentsService {
     }
 
     if (verificationInput.cancelled) {
+      if (![PAYMENT_STATUSES.CREATED, PAYMENT_STATUSES.INITIATED].includes(payment.status)) {
+        throw new AppError(
+          `Cannot cancel a payment currently in ${payment.status} state.`,
+          409,
+          "PAYMENT_CANCEL_NOT_ALLOWED",
+        );
+      }
       return this.transitionPaymentStatus(payment, PAYMENT_STATUSES.CANCELLED, {
         eventType: "payment.cancelled",
         failureReason: "Customer cancelled payment.",
@@ -1899,6 +2006,7 @@ export class ShaivikPaymentsService {
       candidateConfigs.push({
         provider: normalizedProvider,
         credentials: { webhookSecret: String(process.env.RAZORPAY_WEBHOOK_SECRET).trim() },
+        isGlobalEnvSecret: true,
       });
     }
     const providerConfigs = await this.repo.listProviderConfigs({ provider: normalizedProvider });
@@ -1907,7 +2015,9 @@ export class ShaivikPaymentsService {
       candidateConfigs.push({
         provider: normalizedProvider,
         credentials: creds,
+        applicationId: cfg.applicationId,
         environment: cfg.environment || "TEST",
+        isGlobalEnvSecret: false,
       });
       // Allow unexpired previous webhook secret during rotation grace window
       if (
@@ -1921,7 +2031,9 @@ export class ShaivikPaymentsService {
             candidateConfigs.push({
               provider: normalizedProvider,
               credentials: { ...creds, webhookSecret: prevSecret },
+              applicationId: cfg.applicationId,
               environment: cfg.environment || "TEST",
+              isGlobalEnvSecret: false,
             });
           }
         } catch {
@@ -1932,11 +2044,20 @@ export class ShaivikPaymentsService {
 
     let event = null;
     let lastError = null;
+    const matchedApplicationIds = new Set();
+    const matchedEnvironments = new Set();
+    let matchedViaEnvSecret = false;
     for (const candidate of candidateConfigs.length ? candidateConfigs : [{ provider: normalizedProvider, credentials: {} }]) {
       const providerInstance = this.providerFactory.create(candidate);
       try {
-        event = await providerInstance.verifyWebhook(rawBody, signature, timestamp);
-        break;
+        const verified = await providerInstance.verifyWebhook(rawBody, signature, timestamp);
+        if (!event) event = verified;
+        if (candidate.isGlobalEnvSecret) {
+          matchedViaEnvSecret = true;
+        } else if (candidate.applicationId) {
+          matchedApplicationIds.add(candidate.applicationId);
+          matchedEnvironments.add(String(candidate.environment || "TEST").toUpperCase());
+        }
       } catch (err) {
         lastError = err;
         if (
@@ -1960,6 +2081,36 @@ export class ShaivikPaymentsService {
       );
       throw lastError || new AppError("Invalid webhook signature.", 401, "INVALID_WEBHOOK_SIGNATURE");
     }
+
+    const assertWebhookTenantMatch = (targetPayment) => {
+      if (!targetPayment || matchedViaEnvSecret) return;
+      const paymentEnv = String(targetPayment.environment || "TEST").toUpperCase();
+      if (
+        !matchedApplicationIds.has(targetPayment.applicationId) ||
+        (matchedEnvironments.size > 0 && !matchedEnvironments.has(paymentEnv))
+      ) {
+        this.securityAlerts.record("invalid_webhook_signature", {
+          provider: normalizedProvider,
+          reason: "cross_tenant_or_env_mismatch",
+          paymentId: targetPayment.paymentId,
+        });
+        logPaymentEvent(
+          "webhook.tenant_mismatch_rejected",
+          {
+            provider: normalizedProvider,
+            paymentId: targetPayment.paymentId,
+            applicationId: targetPayment.applicationId,
+            paymentEnv,
+          },
+          "warn",
+        );
+        throw new AppError(
+          "Webhook signature does not match the target payment application or environment.",
+          403,
+          "WEBHOOK_TENANT_MISMATCH",
+        );
+      }
+    };
 
     const existingEvent = await this.repo.findWebhookEvent(normalizedProvider, event.eventId);
     if (existingEvent) {
@@ -1990,6 +2141,10 @@ export class ShaivikPaymentsService {
       ? await this.repo.findPaymentByProviderOrderId(event.providerOrderId)
       : null;
 
+    if (payment) {
+      assertWebhookTenantMatch(payment);
+    }
+
     // Handle refund events accurately (do not blindly mark partial refund as REFUNDED)
     if (event.eventType === "refund.created" || event.eventType === "refund.processed") {
       const refundTargetPayment =
@@ -1999,6 +2154,10 @@ export class ShaivikPaymentsService {
               (p) => p.providerPaymentId === event.providerPaymentId,
             )
           : null);
+
+      if (refundTargetPayment) {
+        assertWebhookTenantMatch(refundTargetPayment);
+      }
 
       if (!refundTargetPayment) {
         await this.repo.updateWebhookEvent(storedEvent.id, {
@@ -2243,19 +2402,53 @@ export class ShaivikPaymentsService {
 
     const nextAttempt = record.attempts + 1;
     const attemptedAt = new Date();
-    try {
-      const response = await this.httpFetch(record.targetUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Shaivik-Event": record.eventName,
-          "X-Shaivik-Delivery": deliveryId,
-          "X-Shaivik-Timestamp": timestamp,
-          "X-Shaivik-Signature": signature,
-        },
-        body: bodyString,
-        signal: AbortSignal.timeout(5000),
+    if (
+      !isValidWebhookTargetUrl(record.targetUrl, {
+        environment: resolvedApp?.environment || "LIVE",
+      })
+    ) {
+      return this.repo.updateClientWebhook(record.id, {
+        attempts: nextAttempt,
+        lastAttemptAt: attemptedAt,
+        status: WEBHOOK_DELIVERY_STATUSES.FAILED,
+        lastError: "Webhook target URL blocked by SSRF policy.",
+        nextRetryAt: null,
       });
+    }
+    try {
+      let response;
+      const reqHeaders = {
+        "Content-Type": "application/json",
+        "X-Shaivik-Event": record.eventName,
+        "X-Shaivik-Delivery": deliveryId,
+        "X-Shaivik-Timestamp": timestamp,
+        "X-Shaivik-Signature": signature,
+      };
+      const allowLocalTest =
+        String(resolvedApp?.environment || "LIVE").toUpperCase() !== "LIVE" &&
+        process.env.ALLOW_LOCAL_WEBHOOKS_IN_TEST === "true";
+      if (this.httpFetch === globalThis.fetch && !allowLocalTest) {
+        // Pin DNS resolution and block private/reserved/metadata IPs at socket connect time
+        const resolvedTarget = await resolveSafeHttpTarget(record.targetUrl);
+        response = await safeHttpRequest(
+          record.targetUrl,
+          {
+            method: "POST",
+            headers: reqHeaders,
+            body: bodyString,
+            signal: AbortSignal.timeout(5000),
+          },
+          { resolvedTarget, maxResponseBytes: 64 * 1024 },
+        );
+      } else {
+        response = await this.httpFetch(record.targetUrl, {
+          method: "POST",
+          redirect: "error",
+          headers: reqHeaders,
+          body: bodyString,
+          signal: AbortSignal.timeout(5000),
+        });
+      }
 
       const ok = response.status >= 200 && response.status < 300;
       const isPermanentConfigError = NON_RETRYABLE_HTTP_STATUSES.has(response.status);
@@ -2347,6 +2540,22 @@ export class ShaivikPaymentsService {
   }
 
   // ---- Refunds ----
+  async #withInMemoryRefundLock(paymentId, fn) {
+    const prev = this._refundLocks.get(paymentId) || Promise.resolve();
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    this._refundLocks.set(paymentId, prev.then(() => gate));
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this._refundLocks.get(paymentId) === gate) {
+        this._refundLocks.delete(paymentId);
+      }
+    }
+  }
+
   async createRefund({
     paymentId,
     amount,
@@ -2356,64 +2565,153 @@ export class ShaivikPaymentsService {
     applicationIdScope = null,
     cancelSubscription = undefined,
   }) {
-    const payment = await this.repo.findPaymentByPublicId(paymentId);
-    if (!payment || (applicationIdScope && payment.applicationId !== applicationIdScope)) {
-      throw new AppError("Payment not found.", 404, "PAYMENT_NOT_FOUND");
-    }
-
-    if (idempotencyKey && this.repo.findRefundByIdempotencyKey) {
-      const existingRefund = await this.repo.findRefundByIdempotencyKey(
-        payment.paymentId,
-        String(idempotencyKey).trim(),
-      );
-      if (existingRefund) {
-        return { ...existingRefund, duplicate: true };
-      }
-    }
-
-    if (
-      ![PAYMENT_STATUSES.SUCCESS, PAYMENT_STATUSES.PARTIALLY_REFUNDED].includes(payment.status)
-    ) {
-      throw new AppError(
-        `Cannot refund a payment with status ${payment.status}.`,
-        409,
-        "PAYMENT_NOT_REFUNDABLE",
-      );
-    }
-
-    const totalAmount = roundMoney(payment.amount);
-    const alreadyRefunded = roundMoney(payment.refundedAmount || 0);
-    const remaining = roundMoney(totalAmount - alreadyRefunded);
+    const trimmedIdemKey = idempotencyKey ? String(idempotencyKey).trim() : null;
     const hasExplicitAmount =
       amount !== undefined && amount !== null && String(amount).trim() !== "";
-    const refundAmount = hasExplicitAmount ? roundMoney(amount) : remaining;
+    const reservedRefundId = generateRefundId();
 
-    if (!Number.isFinite(refundAmount) || refundAmount <= 0 || refundAmount > remaining) {
-      throw new AppError(
-        `Refund amount must be between 0.01 and ${remaining.toFixed(2)}.`,
-        400,
-        "INVALID_REFUND_AMOUNT",
-      );
+    let payment;
+    let refund;
+    let totalAmount;
+    let alreadyRefunded;
+    let refundAmount;
+    let releaseFallbackLock = null;
+
+    if (typeof this.repo.reserveRefundAtomically === "function") {
+      const reservation = await this.repo.reserveRefundAtomically({
+        paymentId,
+        applicationIdScope,
+        amount: hasExplicitAmount ? amount : null,
+        hasExplicitAmount,
+        refundId: reservedRefundId,
+        reason: reason || null,
+        requestedBy,
+        idempotencyKey: trimmedIdemKey,
+        validStatuses: [PAYMENT_STATUSES.SUCCESS, PAYMENT_STATUSES.PARTIALLY_REFUNDED],
+      });
+      if (reservation.duplicate) {
+        return { ...reservation.refund, duplicate: true };
+      }
+      if (reservation.error === "PAYMENT_NOT_FOUND") {
+        throw new AppError("Payment not found.", 404, "PAYMENT_NOT_FOUND");
+      }
+      if (reservation.error === "PAYMENT_NOT_REFUNDABLE") {
+        throw new AppError(
+          `Cannot refund a payment with status ${reservation.status}.`,
+          409,
+          "PAYMENT_NOT_REFUNDABLE",
+        );
+      }
+      if (reservation.error === "INVALID_REFUND_AMOUNT") {
+        throw new AppError(
+          `Refund amount must be between 0.01 and ${Number(reservation.remaining || 0).toFixed(2)}.`,
+          400,
+          "INVALID_REFUND_AMOUNT",
+        );
+      }
+      ({ payment, refund, totalAmount, alreadyRefunded, refundAmount } = reservation);
+    } else {
+      // Fallback mutex queue for in-memory repositories without SQL transactions
+      let resolveLock;
+      const prevLock = this._refundLocks.get(paymentId) || Promise.resolve();
+      const currentLock = new Promise((resolve) => { resolveLock = resolve; });
+      this._refundLocks.set(paymentId, prevLock.then(() => currentLock));
+      await prevLock;
+      releaseFallbackLock = () => {
+        resolveLock();
+        if (this._refundLocks.get(paymentId) === currentLock) {
+          this._refundLocks.delete(paymentId);
+        }
+      };
+      try {
+        payment = await this.repo.findPaymentByPublicId(paymentId);
+        if (!payment || (applicationIdScope && payment.applicationId !== applicationIdScope)) {
+          throw new AppError("Payment not found.", 404, "PAYMENT_NOT_FOUND");
+        }
+        if (trimmedIdemKey && this.repo.findRefundByIdempotencyKey) {
+          const existingRefund = await this.repo.findRefundByIdempotencyKey(
+            payment.paymentId,
+            trimmedIdemKey,
+          );
+          if (existingRefund) {
+            releaseFallbackLock();
+            releaseFallbackLock = null;
+            return { ...existingRefund, duplicate: true };
+          }
+        }
+        if (
+          ![PAYMENT_STATUSES.SUCCESS, PAYMENT_STATUSES.PARTIALLY_REFUNDED].includes(payment.status)
+        ) {
+          throw new AppError(
+            `Cannot refund a payment with status ${payment.status}.`,
+            409,
+            "PAYMENT_NOT_REFUNDABLE",
+          );
+        }
+        const existingRefunds = await this.repo.listRefunds({ paymentId: payment.paymentId });
+        const reservedOrSucceeded = roundMoney(
+          existingRefunds
+            .filter((r) => String(r.status || "").toUpperCase() !== REFUND_STATUSES.FAILED)
+            .reduce((sum, r) => sum + Number(r.amount || 0), 0),
+        );
+        alreadyRefunded = roundMoney(payment.refundedAmount || 0);
+        const effectiveRefunded = Math.max(reservedOrSucceeded, alreadyRefunded);
+        totalAmount = roundMoney(payment.amount);
+        const remaining = roundMoney(totalAmount - effectiveRefunded);
+        refundAmount = hasExplicitAmount ? roundMoney(amount) : remaining;
+        if (!Number.isFinite(refundAmount) || refundAmount <= 0 || refundAmount > remaining) {
+          throw new AppError(
+            `Refund amount must be between 0.01 and ${remaining.toFixed(2)}.`,
+            400,
+            "INVALID_REFUND_AMOUNT",
+          );
+        }
+        refund = await this.repo.createRefund({
+          refundId: reservedRefundId,
+          paymentUuid: payment.id,
+          paymentId: payment.paymentId,
+          merchantId: payment.merchantId,
+          applicationId: payment.applicationId,
+          provider: payment.provider,
+          providerRefundId: null,
+          amount: refundAmount,
+          currency: payment.currency,
+          status: REFUND_STATUSES.PROCESSING,
+          reason: reason || null,
+          requestedBy,
+          idempotencyKey: trimmedIdemKey,
+          rawResponse: null,
+        });
+      } catch (err) {
+        if (releaseFallbackLock) {
+          releaseFallbackLock();
+          releaseFallbackLock = null;
+        }
+        throw err;
+      }
+      // Reservation is persisted; release lock before network call so non-conflicting ops proceed
+      releaseFallbackLock();
+      releaseFallbackLock = null;
     }
 
     // Refund MUST always route to the exact processor locked to the original payment
-    const { config: providerConfig, adapter: provider } =
-      await this.router.resolveLockedProvider(payment);
-    if (providerConfig.refundsEnabled === false) {
-      throw new AppError("Refunds are disabled for this provider.", 403, "REFUNDS_DISABLED");
-    }
-
-    logPaymentEvent("refund.initiated", {
-      paymentId: payment.paymentId,
-      merchantId: payment.merchantId,
-      applicationId: payment.applicationId,
-      provider: payment.selectedProvider || payment.provider,
-      referenceId: payment.referenceId,
-      amount: refundAmount,
-    });
-
     let providerRefund;
     try {
+      const { config: providerConfig, adapter: provider } =
+        await this.router.resolveLockedProvider(payment);
+      if (providerConfig.refundsEnabled === false) {
+        throw new AppError("Refunds are disabled for this provider.", 403, "REFUNDS_DISABLED");
+      }
+
+      logPaymentEvent("refund.initiated", {
+        paymentId: payment.paymentId,
+        merchantId: payment.merchantId,
+        applicationId: payment.applicationId,
+        provider: payment.selectedProvider || payment.provider,
+        referenceId: payment.referenceId,
+        amount: refundAmount,
+      });
+
       providerRefund = await provider.refund({
         providerOrderId: payment.providerOrderId,
         providerPaymentId: payment.providerPaymentId,
@@ -2422,6 +2720,12 @@ export class ShaivikPaymentsService {
         reason: reason || "Customer requested refund",
       });
     } catch (err) {
+      if (this.repo.updateRefund && refund?.id) {
+        await this.repo.updateRefund(refund.id, {
+          status: REFUND_STATUSES.FAILED,
+          rawResponse: { error: err?.errorCode || err?.code || "PROVIDER_REFUND_FAILED" },
+        });
+      }
       logPaymentEvent(
         "refund.failed",
         {
@@ -2449,34 +2753,45 @@ export class ShaivikPaymentsService {
       throw err;
     }
 
-    const refund = await this.repo.createRefund({
-      refundId: generateRefundId(),
-      paymentUuid: payment.id,
-      paymentId: payment.paymentId,
-      merchantId: payment.merchantId,
-      applicationId: payment.applicationId,
-      provider: payment.provider,
-      providerRefundId: providerRefund.providerRefundId,
-      amount: refundAmount,
-      currency: payment.currency,
-      status: providerRefund.status || REFUND_STATUSES.SUCCESS,
-      reason: reason || null,
-      requestedBy,
-      idempotencyKey: idempotencyKey ? String(idempotencyKey).trim() : null,
-      rawResponse: providerRefund.raw || null,
-    });
+    if (this.repo.updateRefund && refund?.id) {
+      refund =
+        (await this.repo.updateRefund(refund.id, {
+          providerRefundId: providerRefund.providerRefundId,
+          status: providerRefund.status || REFUND_STATUSES.SUCCESS,
+          rawResponse: providerRefund.raw || null,
+        })) || {
+          ...refund,
+          providerRefundId: providerRefund.providerRefundId,
+          status: providerRefund.status || REFUND_STATUSES.SUCCESS,
+          rawResponse: providerRefund.raw || null,
+        };
+    }
 
-    const newRefundedTotal = roundMoney(alreadyRefunded + refundAmount);
+    const allRefundsNow = await this.repo.listRefunds({ paymentId: payment.paymentId });
+    const newRefundedTotal = roundMoney(
+      allRefundsNow
+        .filter((r) => String(r.status || "").toUpperCase() === REFUND_STATUSES.SUCCESS)
+        .reduce((sum, r) => sum + Number(r.amount || 0), 0),
+    );
+    const effectiveRefundedTotal = Math.max(
+      newRefundedTotal,
+      roundMoney(alreadyRefunded + refundAmount),
+    );
     const nextStatus =
-      newRefundedTotal >= totalAmount
+      effectiveRefundedTotal >= totalAmount
         ? PAYMENT_STATUSES.REFUNDED
         : PAYMENT_STATUSES.PARTIALLY_REFUNDED;
 
-    const updatedAfterRefund = await this.transitionPaymentStatus(payment, nextStatus, {
-      eventType: nextStatus === PAYMENT_STATUSES.REFUNDED ? "payment.refunded" : "payment.partially_refunded",
-      refundedAmount: newRefundedTotal,
-      rawPayload: providerRefund.raw || null,
-    });
+    const latestPayment = (await this.repo.findPaymentByPublicId(payment.paymentId)) || payment;
+    const updatedAfterRefund = canTransitionPaymentStatus(latestPayment.status, nextStatus) && latestPayment.status !== nextStatus
+      ? await this.transitionPaymentStatus(latestPayment, nextStatus, {
+          eventType: nextStatus === PAYMENT_STATUSES.REFUNDED ? "payment.refunded" : "payment.partially_refunded",
+          refundedAmount: effectiveRefundedTotal,
+          rawPayload: providerRefund.raw || null,
+        })
+      : await this.repo.updatePaymentByPublicId(payment.paymentId, {
+          refundedAmount: effectiveRefundedTotal,
+        });
 
     const shouldCancelSubscription =
       cancelSubscription === true ||
@@ -2747,29 +3062,39 @@ export class ShaivikPaymentsService {
           .length
       : 0;
     const twoFactorPolicy = await this.#getRealTwoFactorPolicy();
-    const twoFactorEnabled = twoFactorPolicy.compliant;
+    const twoFactorChallengeWired =
+      Boolean(this.twoFactorLoginChallengeEnabled) ||
+      process.env.PAYMENT_2FA_ENABLED === "true";
+    const twoFactorEnabled = twoFactorPolicy.compliant && twoFactorChallengeWired;
+    const recentAuthEnforced =
+      process.env.NODE_ENV === "production" ||
+      process.env.PAYMENT_ENFORCE_RECENT_AUTH === "true";
+    const csrfOk = Boolean(this.csrfProtectionEnabled);
+    const headersOk = Boolean(this.securityHeadersEnabled);
+    const rateLimitOk = Boolean(this.rateLimitingEnabled);
 
     const checks = [
-      { key: "provider_credentials", label: "Provider credentials configured", passed: hasCredsConfig, required: true },
-      { key: "secrets_encrypted", label: "Secret encryption enabled", passed: hasEncryption, required: true },
-      { key: "webhook_verification", label: "Provider webhook verification configured", passed: hasWebhookConnected, required: true },
-      { key: "https_webhook", label: "HTTPS client webhook URL", passed: httpsWebhookOk, required: true },
-      { key: "allowed_origins", label: "Allowed origins configured", passed: origins.length > 0, required: true },
-      { key: "https_redirects", label: "HTTPS success/failure URLs", passed: httpsSuccessOk && httpsFailureOk, required: true },
-      { key: "client_webhook_secret", label: "Client webhook secret configured", passed: !app.clientWebhookUrl || Boolean(app.webhookSecretEncrypted), required: true },
-      { key: "provider_test_check", label: "Provider configuration tested", passed: providerTested, required: false },
-      { key: "provider_certified", label: "Payment gateway test completed", passed: providerCertified, required: true },
-      { key: "routing_configured", label: "Routing mode configured", passed: ["PRIORITY", "FIXED"].includes(String(app.routingMode || "PRIORITY").toUpperCase()), required: true },
-      { key: "api_credentials", label: "API credentials generated", passed: Boolean(app.apiKey && app.apiSecretHash), required: true },
-      { key: "payment_limits", label: "Payment limits configured", passed: hasLimits, required: true },
-      { key: "audit_logging", label: "Immutable audit logging enabled", passed: Boolean(this.repo.createAuditLog || this.auditLogFn), required: true },
-      { key: "security_headers", label: "Checkout CSP & security headers enabled", passed: true, required: true },
-      { key: "rate_limiting", label: "Per-endpoint rate limiting enabled", passed: true, required: true },
-      { key: "recent_auth", label: "Recent-auth protection enabled (15 min)", passed: true, required: true },
-      { key: "two_factor_policy", label: "2FA for privileged payment admins", passed: twoFactorEnabled, required: true },
-      { key: "env_config_valid", label: "Production env & secret strength", passed: envCheck.ok, required: true },
-      { key: "no_critical_alerts", label: "No unresolved critical security alerts", passed: openCriticalAlerts === 0, required: true },
-      { key: "no_config_errors", label: "No unresolved provider config errors", passed: !hasConfigErrors, required: true },
+      { key: "provider_credentials", label: "Provider credentials configured", passed: hasCredsConfig, required: true, verificationType: hasCredsConfig ? "AUTOMATED" : "FAILED" },
+      { key: "secrets_encrypted", label: "Secret encryption enabled", passed: hasEncryption, required: true, verificationType: hasEncryption ? "AUTOMATED" : "FAILED" },
+      { key: "webhook_verification", label: "Provider webhook verification configured", passed: hasWebhookConnected, required: true, verificationType: hasWebhookConnected ? "AUTOMATED" : "FAILED" },
+      { key: "https_webhook", label: "HTTPS client webhook URL", passed: httpsWebhookOk, required: true, verificationType: httpsWebhookOk ? "AUTOMATED" : "FAILED" },
+      { key: "allowed_origins", label: "Allowed origins configured", passed: origins.length > 0, required: true, verificationType: origins.length > 0 ? "AUTOMATED" : "FAILED" },
+      { key: "https_redirects", label: "HTTPS success/failure URLs", passed: httpsSuccessOk && httpsFailureOk, required: true, verificationType: httpsSuccessOk && httpsFailureOk ? "AUTOMATED" : "FAILED" },
+      { key: "client_webhook_secret", label: "Client webhook secret configured", passed: !app.clientWebhookUrl || Boolean(app.webhookSecretEncrypted), required: true, verificationType: (!app.clientWebhookUrl || Boolean(app.webhookSecretEncrypted)) ? "AUTOMATED" : "FAILED" },
+      { key: "provider_test_check", label: "Provider configuration tested", passed: providerTested, required: false, verificationType: providerTested ? "AUTOMATED" : "NOT_VERIFIED" },
+      { key: "provider_certified", label: "Payment gateway test completed", passed: providerCertified, required: true, verificationType: providerCertified ? "OPERATOR_ATTESTED" : "NOT_VERIFIED" },
+      { key: "routing_configured", label: "Routing mode configured", passed: ["PRIORITY", "FIXED"].includes(String(app.routingMode || "PRIORITY").toUpperCase()), required: true, verificationType: "AUTOMATED" },
+      { key: "api_credentials", label: "API credentials generated", passed: Boolean(app.apiKey && app.apiSecretHash), required: true, verificationType: Boolean(app.apiKey && app.apiSecretHash) ? "AUTOMATED" : "FAILED" },
+      { key: "payment_limits", label: "Payment limits configured", passed: hasLimits, required: true, verificationType: hasLimits ? "AUTOMATED" : "FAILED" },
+      { key: "audit_logging", label: "Immutable audit logging enabled", passed: Boolean(this.repo.createAuditLog || this.auditLogFn), required: true, verificationType: Boolean(this.repo.createAuditLog || this.auditLogFn) ? "AUTOMATED" : "FAILED" },
+      { key: "security_headers", label: "Checkout CSP & security headers enabled", passed: headersOk, required: true, verificationType: headersOk ? "AUTOMATED" : "NOT_VERIFIED" },
+      { key: "rate_limiting", label: "Per-endpoint rate limiting enabled", passed: rateLimitOk, required: true, verificationType: rateLimitOk ? "AUTOMATED" : "NOT_VERIFIED" },
+      { key: "csrf_protection", label: "CSRF Origin protection enabled", passed: csrfOk, required: true, verificationType: csrfOk ? "AUTOMATED" : "NOT_VERIFIED" },
+      { key: "recent_auth", label: "Recent-auth protection enabled (15 min)", passed: recentAuthEnforced, required: true, verificationType: recentAuthEnforced ? "AUTOMATED" : "NOT_VERIFIED" },
+      { key: "two_factor_policy", label: "2FA for privileged payment admins", passed: twoFactorEnabled, required: true, verificationType: twoFactorEnabled ? "AUTOMATED" : "FAILED" },
+      { key: "env_config_valid", label: "Production env & secret strength", passed: envCheck.ok, required: true, verificationType: envCheck.ok ? "AUTOMATED" : "FAILED" },
+      { key: "no_critical_alerts", label: "No unresolved critical security alerts", passed: openCriticalAlerts === 0, required: true, verificationType: openCriticalAlerts === 0 ? "AUTOMATED" : "FAILED" },
+      { key: "no_config_errors", label: "No unresolved provider config errors", passed: !hasConfigErrors, required: true, verificationType: !hasConfigErrors ? "AUTOMATED" : "FAILED" },
     ];
 
     const blocked = checks.some((c) => c.required && !c.passed);

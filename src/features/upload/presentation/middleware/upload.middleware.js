@@ -19,12 +19,12 @@ export const uploadSingleFile = (request, response, next) => {
   multerSingleFileParser(request, response, async (multerParseError) => {
     if (multerParseError) {
       if (multerParseError.code === "LIMIT_FILE_SIZE") {
+        const maxMb = Math.round(UploadRules.maxFileSize / (1024 * 1024));
         return response.status(400).json({
           success: false,
           error: {
             code: "FILE_SIZE_LIMIT_EXCEEDED",
-            message:
-              "Uploaded file size exceeds maximum allowed limit of 5 MB.",
+            message: `Uploaded file size exceeds maximum allowed limit of ${maxMb} MB.`,
           },
         });
       }

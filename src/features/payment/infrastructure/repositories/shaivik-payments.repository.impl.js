@@ -229,6 +229,100 @@ export class ShaivikPaymentsRepositoryImpl {
   async createRefund(data) {
     return this.refunds.save(this.refunds.create(data));
   }
+  /**
+   * Atomically locks the payment row (SELECT ... FOR UPDATE), recalculates the
+   * already-refunded + in-flight reserved total, validates the requested refund
+   * amount, and reserves a PROCESSING refund record before returning.
+   */
+  async reserveRefundAtomically({
+    paymentId,
+    applicationIdScope = null,
+    amount = null,
+    hasExplicitAmount = false,
+    refundId,
+    reason = null,
+    requestedBy = "api",
+    idempotencyKey = null,
+    validStatuses = ["SUCCESS", "PARTIALLY_REFUNDED"],
+  }) {
+    return this.dataSource.transaction(async (manager) => {
+      const paymentRepo = manager.getRepository(PaymentOrmEntity);
+      const refundRepo = manager.getRepository(PaymentRefundOrmEntity);
+
+      const qb = paymentRepo
+        .createQueryBuilder("p")
+        .setLock("pessimistic_write")
+        .where("p.payment_id = :paymentId", { paymentId });
+      if (applicationIdScope) {
+        qb.andWhere("p.application_id = :applicationIdScope", { applicationIdScope });
+      }
+      const payment = await qb.getOne();
+      if (!payment) {
+        return { error: "PAYMENT_NOT_FOUND" };
+      }
+
+      if (idempotencyKey) {
+        const existing = await refundRepo.findOne({
+          where: { paymentId: payment.paymentId, idempotencyKey },
+        });
+        if (existing) {
+          return { duplicate: true, refund: existing, payment };
+        }
+      }
+
+      if (!validStatuses.includes(payment.status)) {
+        return { error: "PAYMENT_NOT_REFUNDABLE", status: payment.status };
+      }
+
+      const activeRefunds = await refundRepo.find({
+        where: { paymentId: payment.paymentId },
+      });
+      const reservedOrSucceeded = Math.round(
+        activeRefunds
+          .filter((r) => String(r.status || "").toUpperCase() !== "FAILED")
+          .reduce((sum, r) => sum + Number(r.amount || 0), 0) * 100,
+      ) / 100;
+      const recordedRefunded = Math.round(Number(payment.refundedAmount || 0) * 100) / 100;
+      const effectiveRefunded = Math.max(reservedOrSucceeded, recordedRefunded);
+
+      const totalAmount = Math.round(Number(payment.amount) * 100) / 100;
+      const remaining = Math.round((totalAmount - effectiveRefunded) * 100) / 100;
+      const refundAmount = hasExplicitAmount
+        ? Math.round(Number(amount) * 100) / 100
+        : remaining;
+
+      if (!Number.isFinite(refundAmount) || refundAmount <= 0 || refundAmount > remaining) {
+        return { error: "INVALID_REFUND_AMOUNT", remaining };
+      }
+
+      const reserved = await refundRepo.save(
+        refundRepo.create({
+          refundId,
+          paymentUuid: payment.id,
+          paymentId: payment.paymentId,
+          merchantId: payment.merchantId,
+          applicationId: payment.applicationId,
+          provider: payment.provider,
+          providerRefundId: null,
+          amount: refundAmount,
+          currency: payment.currency,
+          status: "PROCESSING",
+          reason: reason || null,
+          requestedBy,
+          idempotencyKey: idempotencyKey || null,
+          rawResponse: null,
+        }),
+      );
+
+      return {
+        payment,
+        refund: reserved,
+        alreadyRefunded: recordedRefunded,
+        refundAmount,
+        totalAmount,
+      };
+    });
+  }
   async findRefundByIdempotencyKey(paymentId, idempotencyKey) {
     if (!idempotencyKey) return null;
     return this.refunds.findOne({ where: { paymentId, idempotencyKey } });

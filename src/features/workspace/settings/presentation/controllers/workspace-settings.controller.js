@@ -93,6 +93,10 @@ export class WorkspaceSettingsController {
   });
 
   downloadStoredBackup = asyncHandler(async (req, res) => {
+    if (req.context?.organization?.id) {
+      const role = String(req.context.membership?.role || "").toUpperCase();
+      if (role !== "OWNER" && role !== "ADMIN") return this.forbiddenBackupAccess(res);
+    }
     const organizationId = req.context?.organization?.id || req.params.organizationId;
     const download = await this.organizationBackupService.download(organizationId, req.params.backupId);
     res.setHeader("Cache-Control", "no-store");

@@ -45,8 +45,10 @@ const sanitizeObjectStructureRecursively = (targetStructure, key = null) => {
 
   if (typeof targetStructure === "object") {
     const sanitizedObjectResult = {};
+    const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
     for (const objectPropertyKey of Object.keys(targetStructure)) {
+      if (FORBIDDEN_KEYS.has(objectPropertyKey)) continue;
       sanitizedObjectResult[objectPropertyKey] =
         sanitizeObjectStructureRecursively(
           targetStructure[objectPropertyKey],

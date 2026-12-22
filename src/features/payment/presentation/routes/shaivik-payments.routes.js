@@ -191,6 +191,7 @@ export function createPlatformPaymentsRoutes({ controller, middleware = [] }) {
   router.post("/applications/:id/rotate-credentials", recentAuth, rotateLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.CREDENTIAL_ROTATE), controller.rotateApplicationCredentials);
 
   router.get("/providers", requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_VIEW), controller.listProviders);
+  router.post("/providers/:provider/toggle-all", recentAuth, configLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_CONFIGURE), controller.toggleProviderGlobally);
   router.put("/applications/:id/providers/:provider", recentAuth, configLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_CONFIGURE), controller.configureProvider);
   router.post("/applications/:id/providers/:provider/test", recentAuth, providerTestLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_CONFIGURE), controller.testProviderConfig);
   router.post("/applications/:id/providers/:provider/certify", recentAuth, configLimiter, requirePaymentPermission(PAYMENT_PERMISSIONS.PROVIDER_CONFIGURE), controller.certifyProvider);

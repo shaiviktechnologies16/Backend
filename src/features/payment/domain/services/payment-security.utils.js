@@ -222,12 +222,12 @@ export function isValidWebhookTargetUrl(url, { environment = "TEST" } = {}) {
   if (!["http:", "https:"].includes(parsed.protocol)) return false;
   if (parsed.username || parsed.password) return false;
   const isLive = String(environment).toUpperCase() === "LIVE";
-  if (isLive && (parsed.protocol !== "https:" || isLocalOrPrivateHost(parsed.hostname))) {
+  if (isLive && parsed.protocol !== "https:") {
     return false;
   }
-  // Even in TEST, block cloud metadata endpoints
-  const lowerHost = parsed.hostname.toLowerCase();
-  if (lowerHost === "169.254.169.254" || lowerHost === "metadata.google.internal") {
+  const allowLocalTestWebhooks =
+    !isLive && process.env.ALLOW_LOCAL_WEBHOOKS_IN_TEST === "true";
+  if (!allowLocalTestWebhooks && isLocalOrPrivateHost(parsed.hostname)) {
     return false;
   }
   return true;

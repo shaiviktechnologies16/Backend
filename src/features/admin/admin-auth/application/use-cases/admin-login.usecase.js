@@ -16,6 +16,7 @@ export class AdminLoginUseCase {
     workspaceMemberPermissionRepository,
     rbacRepository,
     permissionRepository,
+    adminTwoFactorService = null,
   }) {
     this.adminAuthRepository = adminAuthRepository;
     this.passwordService = passwordService;
@@ -29,6 +30,7 @@ export class AdminLoginUseCase {
       workspaceMemberPermissionRepository;
     this.rbacRepository = rbacRepository;
     this.permissionRepository = permissionRepository;
+    this.adminTwoFactorService = adminTwoFactorService;
   }
 
   async execute(loginDto, sessionContext = {}) {
@@ -86,6 +88,118 @@ export class AdminLoginUseCase {
     }
 
     const portal = isPlatformUser ? "PLATFORM" : "WORKSPACE";
+
+    // Step 1 of 2FA login: NEVER issue full session/access/refresh tokens until TOTP succeeds
+    if (
+      this.adminTwoFactorService &&
+      (await this.adminTwoFactorService.isEnabled(admin.id))
+    ) {
+      const challengeToken = this.jwtService.generateTwoFactorChallengeToken({
+        userId: admin.id,
+        email: admin.email,
+        portal,
+        authTime: Math.floor(Date.now() / 1000),
+      });
+      return {
+        success: true,
+        message: "Two-factor authentication code required.",
+        data: {
+          requiresTwoFactor: true,
+          challengeToken,
+          challengeExpiresInSeconds: 300,
+        },
+      };
+    }
+
+    return this.#issueAuthenticatedSession(admin, sessionContext, memberships, portal);
+  }
+
+  async completeTwoFactorLogin({ challengeToken, code }, sessionContext = {}) {
+    if (!this.adminTwoFactorService) {
+      throw new AppError(
+        "Two-factor authentication service is unavailable.",
+        503,
+        "TWO_FACTOR_UNAVAILABLE",
+      );
+    }
+
+    let payload;
+    try {
+      payload = this.jwtService.verifyTwoFactorChallengeToken(challengeToken);
+    } catch {
+      throw new AppError(
+        "Two-factor challenge is invalid or expired. Please sign in again.",
+        401,
+        "INVALID_TWO_FACTOR_CHALLENGE",
+      );
+    }
+
+    if (await this.adminTwoFactorService.isChallengeConsumed(payload.jti)) {
+      throw new AppError(
+        "This two-factor challenge has already been used. Please sign in again.",
+        401,
+        "TWO_FACTOR_CHALLENGE_USED",
+      );
+    }
+
+    const attempt = await this.adminTwoFactorService.recordChallengeAttempt(payload.jti);
+    if (!attempt.allowed) {
+      throw new AppError(
+        "Too many failed verification attempts. Please sign in again.",
+        429,
+        "TOO_MANY_TWO_FACTOR_ATTEMPTS",
+      );
+    }
+
+    const admin = await this.adminAuthRepository.findById(payload.userId);
+    if (!admin) {
+      throw new AppError("Invalid authentication challenge.", 401, "INVALID_TWO_FACTOR_CHALLENGE");
+    }
+    if (!admin.isActive) {
+      throw new AppError(
+        "Your account has been disabled. Contact administrator.",
+        403,
+        "ACCOUNT_DISABLED",
+      );
+    }
+    if (!(await this.adminTwoFactorService.isEnabled(admin.id))) {
+      throw new AppError(
+        "Two-factor authentication is no longer enabled. Please sign in again.",
+        401,
+        "TWO_FACTOR_NOT_ENABLED",
+      );
+    }
+
+    await this.adminTwoFactorService.verifyCodeOrRecovery(admin.id, code);
+
+    const consumed = await this.adminTwoFactorService.consumeChallenge(payload.jti);
+    if (!consumed) {
+      throw new AppError(
+        "This two-factor challenge has already been used. Please sign in again.",
+        401,
+        "TWO_FACTOR_CHALLENGE_USED",
+      );
+    }
+
+    const memberships = await this.organizationMemberRepository.findAllByUser(admin.id);
+    const portal = admin.isPlatformAdmin() ? "PLATFORM" : "WORKSPACE";
+    return this.#issueAuthenticatedSession(
+      admin,
+      sessionContext,
+      memberships,
+      portal,
+      payload.authTime ?? Math.floor(Date.now() / 1000),
+    );
+  }
+
+  async #issueAuthenticatedSession(
+    admin,
+    sessionContext,
+    memberships,
+    portal,
+    authTimeOverride = null,
+  ) {
+    const isPlatformUser = admin.isPlatformAdmin();
 
     let organizations = [];
 
@@ -163,14 +277,17 @@ export class AdminLoginUseCase {
         : ADMIN_AUTH.ROLES.PLATFORM_MANAGER
       : null;
 
+    const authTime = authTimeOverride ?? Math.floor(Date.now() / 1000);
     const accessToken = await this.jwtService.generateAccessToken({
       userId: admin.id,
       email: admin.email,
       platformRole: effectivePlatformRole,
+      authTime,
     });
 
     const refreshToken = await this.jwtService.generateRefreshToken({
       userId: admin.id,
+      authTime,
     });
 
     const refreshTokenHash = this.tokenHashService.hash(refreshToken);

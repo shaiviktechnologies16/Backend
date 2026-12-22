@@ -591,18 +591,8 @@ export class InvoiceService {
         candidateConnections.push(orgConn);
       }
 
-      // Priority 2: Any connected Evolution connection across workspace organizations
-      const globalConn =
-        await this.whatsappConnectionRepository.findConnectedEvolution();
-      if (
-        globalConn &&
-        !candidateConnections.some((c) => c.id === globalConn.id)
-      ) {
-        globalConn._tableName = "whatsapp_connections";
-        candidateConnections.push(globalConn);
-      }
-
-      // Priority 3: Connected platform-level WhatsApp connections
+      // Priority 2: Connected platform-level WhatsApp connections (never fall back
+      // to another customer organization's WhatsApp connection — strict tenant isolation).
       const platRows = await this.dataSource.query(
         `SELECT * FROM platform_whatsapp_connections 
          WHERE provider = 'EVOLUTION' AND status = 'CONNECTED' 
@@ -617,65 +607,6 @@ export class InvoiceService {
           domainObj._tableName = "platform_whatsapp_connections";
           candidateConnections.push(domainObj);
         }
-      }
-
-      // Priority 4: Any connected whatsapp_connections in DB
-      const connRows = await this.dataSource.query(
-        `SELECT * FROM whatsapp_connections 
-         WHERE provider = 'EVOLUTION' AND status = 'CONNECTED' 
-         ORDER BY updated_at DESC`,
-      );
-      for (const row of connRows) {
-        const domainObj = this.whatsappConnectionRepository.toDomain(row);
-        if (
-          domainObj &&
-          !candidateConnections.some((c) => c.id === domainObj.id)
-        ) {
-          domainObj._tableName = "whatsapp_connections";
-          candidateConnections.push(domainObj);
-        }
-      }
-
-      // Priority 5: Live instance discovery directly from Evolution API
-      try {
-        if (
-          typeof this.evolutionWhatsappProvider?.fetchInstances === "function"
-        ) {
-          const liveInstances =
-            await this.evolutionWhatsappProvider.fetchInstances();
-          if (Array.isArray(liveInstances)) {
-            for (const liveInst of liveInstances) {
-              const instName = liveInst.name || liveInst.instanceName;
-              if (
-                instName &&
-                !candidateConnections.some(
-                  (c) => c.metadata?.evolution?.instanceName === instName,
-                )
-              ) {
-                candidateConnections.push({
-                  id: liveInst.id || `live-${instName}`,
-                  name: instName,
-                  status:
-                    liveInst.connectionStatus === "open"
-                      ? "CONNECTED"
-                      : "DISCONNECTED",
-                  provider: "EVOLUTION",
-                  phoneNumber: liveInst.ownerJid
-                    ? liveInst.ownerJid.split("@")[0]
-                    : null,
-                  metadata: { evolution: { instanceName: instName } },
-                  _tableName: null,
-                  _liveState: liveInst.connectionStatus,
-                });
-              }
-            }
-          }
-        }
-      } catch (liveErr) {
-        console.warn(
-          "[INVOICE WHATSAPP] Live Evolution instance fetch error:",
-          liveErr.message,
-        );
       }
 
       let lastError = null;

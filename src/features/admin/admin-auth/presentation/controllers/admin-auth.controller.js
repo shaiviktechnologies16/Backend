@@ -3,9 +3,12 @@ import { asyncHandler } from "../../../../../common/utils/asyncHandler.js";
 import { AdminLoginDto } from "../../application/dto/admin-login.dto.js";
 import {
   clearAuthCookies,
+  clearTwoFactorChallengeCookie,
   getCookie,
   REFRESH_TOKEN_COOKIE,
   setAuthCookies,
+  setTwoFactorChallengeCookie,
+  TWO_FACTOR_CHALLENGE_COOKIE,
 } from "../../../../../common/security/auth-cookie.js";
 
 export class AdminAuthController {
@@ -93,6 +96,43 @@ export class AdminAuthController {
       ipAddress: req.ip,
     });
 
+    if (result?.data?.requiresTwoFactor) {
+      clearAuthCookies(res);
+      setTwoFactorChallengeCookie(res, result.data.challengeToken);
+      return res.status(200).json({
+        success: true,
+        message: result.message || "Two-factor authentication code required.",
+        data: {
+          requiresTwoFactor: true,
+          challengeExpiresInSeconds: result.data.challengeExpiresInSeconds || 300,
+        },
+      });
+    }
+
+    clearTwoFactorChallengeCookie(res);
+    setAuthCookies(res, result.data.accessToken, result.data.refreshToken);
+    const safeData = { ...result.data };
+    delete safeData.accessToken;
+    delete safeData.refreshToken;
+
+    return res.status(200).json({ ...result, data: safeData });
+  });
+
+  verifyTwoFactorChallenge = asyncHandler(async (req, res) => {
+    const challengeToken =
+      getCookie(req, TWO_FACTOR_CHALLENGE_COOKIE) || req.body?.challengeToken || "";
+    const result = await this.adminLoginUseCase.completeTwoFactorLogin(
+      {
+        challengeToken,
+        code: req.body?.code,
+      },
+      {
+        userAgent: req.headers["user-agent"],
+        ipAddress: req.ip,
+      },
+    );
+
+    clearTwoFactorChallengeCookie(res);
     setAuthCookies(res, result.data.accessToken, result.data.refreshToken);
     const safeData = { ...result.data };
     delete safeData.accessToken;

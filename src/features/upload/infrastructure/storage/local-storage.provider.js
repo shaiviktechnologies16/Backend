@@ -16,9 +16,17 @@ export class LocalStorageProvider extends StorageProvider {
         recursive: true,
       });
 
-      const fileName = `${Date.now()}-${originalName}`;
+      const safePurpose = String(purpose || "GENERAL")
+        .replace(/[^a-zA-Z0-9_-]/g, "_")
+        .replace(/_+/g, "_") || "GENERAL";
+      const safeOriginalName = path
+        .basename(String(originalName || "file").replace(/\\/g, "/"))
+        .replace(/\0/g, "")
+        .replace(/[^a-zA-Z0-9._-]/g, "_") || "file";
+      const fileName = `${Date.now()}-${safeOriginalName}`;
 
-      const filePath = path.join(this.basePath, purpose, fileName);
+      const filePath = path.resolve(this.basePath, safePurpose, fileName);
+      this.assertWithinRoot(filePath, this.basePath);
 
       await fs.mkdir(path.dirname(filePath), {
         recursive: true,
@@ -29,7 +37,7 @@ export class LocalStorageProvider extends StorageProvider {
       return {
         provider: "LOCAL",
         key: filePath,
-        url: `/uploads/${purpose}/${fileName}`,
+        url: `/uploads/${safePurpose}/${fileName}`,
       };
     } catch (_error) {
       throw new AppError("File upload failed.", 500, "UPLOAD_FAILED");
@@ -162,8 +170,9 @@ export class LocalStorageProvider extends StorageProvider {
 
     for (const candidate of candidates) {
       try {
-        const stats = await fs.stat(candidate);
-        if (stats.isFile() && stats.size > 0) {
+        this.assertWithinRoot(candidate, this.basePath);
+        const stats = await fs.lstat(candidate);
+        if (stats.isFile() && !stats.isSymbolicLink() && stats.size > 0) {
           await fs.mkdir(path.dirname(targetFilePath), { recursive: true });
           await fs.copyFile(candidate, targetFilePath);
           return targetFilePath;

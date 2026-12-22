@@ -1,5 +1,6 @@
 export const ACCESS_TOKEN_COOKIE = "shaivik_access_token";
 export const REFRESH_TOKEN_COOKIE = "shaivik_refresh_token";
+export const TWO_FACTOR_CHALLENGE_COOKIE = "shaivik_2fa_challenge";
 
 const authCookieSameSite = () =>
   process.env.AUTH_COOKIE_SAMESITE ||
@@ -12,6 +13,23 @@ const cookieOptions = (maxAge) => ({
   path: "/",
   maxAge,
 });
+
+export const setTwoFactorChallengeCookie = (res, challengeToken) => {
+  res.cookie(
+    TWO_FACTOR_CHALLENGE_COOKIE,
+    challengeToken,
+    cookieOptions(5 * 60 * 1000),
+  );
+};
+
+export const clearTwoFactorChallengeCookie = (res) => {
+  res.clearCookie(TWO_FACTOR_CHALLENGE_COOKIE, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: authCookieSameSite(),
+    path: "/",
+  });
+};
 
 export const setAuthCookies = (res, accessToken, refreshToken) => {
   res.cookie(

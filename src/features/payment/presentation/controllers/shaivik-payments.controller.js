@@ -431,6 +431,19 @@ export class ShaivikPaymentsController {
     }
   };
 
+  toggleProviderGlobally = async (req, res, next) => {
+    try {
+      const result = await this.service.setProviderEnabledGlobally({
+        provider: req.params.provider,
+        isActive: Boolean(req.body?.isActive),
+        actorUserId: req.user?.id || req.user?.email || "platform_admin",
+      });
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  };
+
   listRefunds = async (req, res, next) => {
     try {
       const result = await this.service.repo.listRefunds(req.query || {});

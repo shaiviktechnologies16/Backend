@@ -3,7 +3,7 @@ import { AppError } from "../../../common/errors/AppError.js";
 import { Logger } from "../../../common/utils/logger.js";
 import { writeEvent } from "../../../common/utils/sse.js";
 
-import { conversationService } from "../../../container/services.js";
+import { conversationService, projectMemberModule } from "../../../container/services.js";
 
 import { ChatRequest } from "../dto/chat.request.js";
 import { ChatResponse } from "../dto/chat.response.js";
@@ -283,16 +283,28 @@ export const toggleHandover = asyncHandler(async (req, res) => {
   const { conversationId } = req.params;
   const { isHandover } = req.body;
 
-  await conversationService.getConversation(req.user.id, conversationId);
+  const conversation = await conversationService.getConversation(req.user.id, conversationId);
+
+  let validatedHandoverAgentId = null;
+  if (Boolean(isHandover)) {
+    const requestedAgentId = req.body?.handoverAgentId
+      ? String(req.body.handoverAgentId).trim()
+      : req.user.id;
+    if (requestedAgentId !== req.user.id && conversation?.projectId) {
+      await projectMemberModule.checkProjectAccessUseCase.execute({
+        projectId: conversation.projectId,
+        userId: requestedAgentId,
+      });
+    }
+    validatedHandoverAgentId = requestedAgentId;
+  }
 
   const updatedConversation = await conversationService.toggleHandoverMode({
     conversationId,
     isHandover: Boolean(isHandover),
     userId: req.user.id,
     sendResumeMessage: !Boolean(isHandover),
-    handoverAgentId: Boolean(isHandover)
-      ? req.body.handoverAgentId || req.user.id
-      : null,
+    handoverAgentId: validatedHandoverAgentId,
   });
 
   res.status(200).json({

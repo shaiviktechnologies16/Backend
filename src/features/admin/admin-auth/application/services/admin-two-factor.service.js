@@ -16,11 +16,90 @@ export const TWO_FACTOR_AUDIT_ACTIONS = Object.freeze({
   VERIFICATION_FAILED: "TWO_FACTOR_VERIFICATION_FAILED",
 });
 
+import { connectRedis } from "../../../../../infrastructure/redis/redis.client.js";
+
+const CHALLENGE_TTL_SECONDS = 10 * 60;
+const MAX_CHALLENGE_ATTEMPTS = 5;
+
 export class AdminTwoFactorService {
   constructor({ dataSource, encryptionService, auditFn = null }) {
     this.dataSource = dataSource;
     this.encryption = encryptionService;
     this.auditFn = auditFn;
+    this._consumedChallenges = new Map();
+    this._challengeAttempts = new Map();
+  }
+
+  #pruneChallengeMaps() {
+    const now = Date.now();
+    for (const [k, exp] of this._consumedChallenges) {
+      if (exp <= now) this._consumedChallenges.delete(k);
+    }
+    for (const [k, entry] of this._challengeAttempts) {
+      if (entry.expiresAt <= now) this._challengeAttempts.delete(k);
+    }
+    if (this._consumedChallenges.size > 5000) this._consumedChallenges.clear();
+    if (this._challengeAttempts.size > 5000) this._challengeAttempts.clear();
+  }
+
+  async isChallengeConsumed(jti) {
+    if (!jti) return true;
+    this.#pruneChallengeMaps();
+    try {
+      const redis = await connectRedis();
+      if (redis?.isOpen) {
+        return Boolean(await redis.get(`admin:2fa:consumed:${jti}`));
+      }
+    } catch {
+      // Fallback to in-memory map when Redis unavailable in dev/tests
+    }
+    const exp = this._consumedChallenges.get(jti);
+    return Boolean(exp && exp > Date.now());
+  }
+
+  async consumeChallenge(jti) {
+    if (!jti) return false;
+    this.#pruneChallengeMaps();
+    try {
+      const redis = await connectRedis();
+      if (redis?.isOpen) {
+        const res = await redis.set(`admin:2fa:consumed:${jti}`, "1", {
+          EX: CHALLENGE_TTL_SECONDS,
+          NX: true,
+        });
+        return res === "OK";
+      }
+    } catch {
+      // Fallback to in-memory map
+    }
+    const exp = this._consumedChallenges.get(jti);
+    if (exp && exp > Date.now()) return false;
+    this._consumedChallenges.set(jti, Date.now() + CHALLENGE_TTL_SECONDS * 1000);
+    return true;
+  }
+
+  async recordChallengeAttempt(jti, maxAttempts = MAX_CHALLENGE_ATTEMPTS) {
+    if (!jti) return { allowed: false, attempts: maxAttempts + 1 };
+    this.#pruneChallengeMaps();
+    try {
+      const redis = await connectRedis();
+      if (redis?.isOpen) {
+        const key = `admin:2fa:attempts:${jti}`;
+        const count = await redis.incr(key);
+        if (count === 1) await redis.expire(key, CHALLENGE_TTL_SECONDS);
+        return { allowed: count <= maxAttempts, attempts: count };
+      }
+    } catch {
+      // Fallback to in-memory map
+    }
+    const now = Date.now();
+    const entry = this._challengeAttempts.get(jti) || {
+      count: 0,
+      expiresAt: now + CHALLENGE_TTL_SECONDS * 1000,
+    };
+    entry.count += 1;
+    this._challengeAttempts.set(jti, entry);
+    return { allowed: entry.count <= maxAttempts, attempts: entry.count };
   }
 
   async #audit(action, { userId, metadata = {} }) {
@@ -69,6 +148,15 @@ export class AdminTwoFactorService {
   }
 
   async setup(userId, email) {
+    const existing = await this.#getRow(userId);
+    if (existing?.enabled) {
+      throw new AppError(
+        "Two-factor authentication is already enabled. Disable it with a valid code before reconfiguring.",
+        409,
+        "TWO_FACTOR_ALREADY_ENABLED",
+      );
+    }
+
     const secret = generateBase32Secret(20);
     const encrypted = this.encryption.encrypt(secret);
 
@@ -76,9 +164,9 @@ export class AdminTwoFactorService {
       `INSERT INTO admin_two_factor_auth (user_id, enabled, secret_encrypted, updated_at)
        VALUES ($1, false, $2, NOW())
        ON CONFLICT (user_id)
-       DO UPDATE SET enabled = CASE WHEN admin_two_factor_auth.enabled THEN admin_two_factor_auth.enabled ELSE false END,
-                     secret_encrypted = $2,
-                     updated_at = NOW()`,
+       DO UPDATE SET secret_encrypted = $2,
+                     updated_at = NOW()
+       WHERE admin_two_factor_auth.enabled = false`,
       [userId, encrypted],
     );
 

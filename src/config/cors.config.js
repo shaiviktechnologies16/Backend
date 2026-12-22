@@ -65,13 +65,10 @@ export const configureCorsPolicy = () => {
       });
     }
 
-    // Allow request if origin is in allowed origins list or in local environment
-    if (
-      process.env.NODE_ENV !== "production" ||
-      fullAllowedOrigins.has(incomingRequestOrigin)
-    ) {
+    // Allow request only if origin is in the explicit allowlist (no wildcard reflection with credentials)
+    if (fullAllowedOrigins.has(incomingRequestOrigin)) {
       return callback(null, {
-        origin: incomingRequestOrigin || true,
+        origin: incomingRequestOrigin,
         credentials: true,
         exposedHeaders: ["x-visitor-id", "x-conversation-id"],
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
