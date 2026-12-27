@@ -39,20 +39,11 @@ export class OrganizationModelEntitlementService {
       },
       {
         provider: "openai",
-        model: "nvidia/nemotron-3-embed-1b:free",
-        display_name: "Nemotron 3 Embed 1B",
+        model: "openai/text-embedding-3-small",
+        display_name: "OpenAI Text Embedding 3 Small",
         capability: "EMBEDDING",
         description:
-          "Text embedding model by NVIDIA via OpenRouter for RAG and Knowledge Base",
-        status: "ACTIVE",
-      },
-      {
-        provider: "ollama",
-        model: "nomic-embed-text:latest",
-        display_name: "Nomic Embed Text",
-        capability: "EMBEDDING",
-        description:
-          "High performance text embedding model for RAG and Knowledge Base",
+          "768-dimension text embedding model via OpenRouter for RAG and Knowledge Base vector indexing",
         status: "ACTIVE",
       },
     ];

@@ -1,15 +1,21 @@
 export const KNOWLEDGE_EMBEDDING_DIMENSIONS = 768;
 
 export function getActiveKnowledgeEmbeddingModel(models = []) {
+  const candidates = models.filter(
+    (model) =>
+      model.capability === "EMBEDDING" &&
+      model.status === "ACTIVE" &&
+      model.id &&
+      model.provider &&
+      model.model,
+  );
+
   return (
-    models.find(
-      (model) =>
-        model.capability === "EMBEDDING" &&
-        model.status === "ACTIVE" &&
-        model.id &&
-        model.provider &&
-        model.model,
-    ) || null
+    candidates.find(
+      (model) => String(model.provider).toLowerCase() !== "ollama",
+    ) ||
+    candidates[0] ||
+    null
   );
 }
 

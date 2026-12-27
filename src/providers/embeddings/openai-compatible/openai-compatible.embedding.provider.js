@@ -34,7 +34,8 @@ export class OpenAICompatibleEmbeddingProvider extends EmbeddingProvider {
     }
 
     const configuredBaseUrl = process.env.OPENAI_BASE_URL?.trim();
-    const usesOpenRouter = model.startsWith("nvidia/");
+    const usesOpenRouter =
+      model.includes("/") || Boolean(process.env.OPENROUTER_API_KEY?.trim());
     const baseURL =
       configuredBaseUrl ||
       (usesOpenRouter ? "https://openrouter.ai/api/v1" : undefined);
@@ -57,7 +58,7 @@ export class OpenAICompatibleEmbeddingProvider extends EmbeddingProvider {
     });
   }
 
-  async embed(texts, { model } = {}) {
+  async embed(texts, { model, dimensions = null } = {}) {
     if (!model) {
       throw new ProviderError("Embedding model is required.", {
         provider: "openai",
@@ -69,12 +70,16 @@ export class OpenAICompatibleEmbeddingProvider extends EmbeddingProvider {
     try {
       const client = await this.getClient(model);
       const embeddings = [];
+      const requestedDimensions =
+        dimensions ??
+        (model.includes("text-embedding-3-") ? 768 : null);
 
       for (let offset = 0; offset < texts.length; offset += 32) {
         const batch = texts.slice(offset, offset + 32);
         const response = await client.embeddings.create({
           model,
           input: batch,
+          ...(requestedDimensions ? { dimensions: requestedDimensions } : {}),
         });
         const ordered = [...(response.data || [])].sort(
           (a, b) => a.index - b.index,
