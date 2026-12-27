@@ -88,9 +88,15 @@ export class PaymentController {
       if (this.entitlementService) {
         const currentSubDetails =
           await this.entitlementService.getSubscriptionWithPlan(organizationId);
+        const currentPlanCode = String(currentSubDetails?.plan?.code || "").toUpperCase();
+        const currentPlanName = String(currentSubDetails?.plan?.name || "").toUpperCase();
+        const isCurrentFree =
+          currentPlanCode === "FREE" ||
+          currentPlanCode === "F-00" ||
+          currentPlanName === "FREE" ||
+          Number(currentSubDetails?.plan?.priceMonthly ?? 0) <= 0;
         const isCurrentPaidActive =
-          currentSubDetails?.subscription?.status === "ACTIVE" &&
-          currentSubDetails?.plan?.code !== "FREE";
+          currentSubDetails?.subscription?.status === "ACTIVE" && !isCurrentFree;
         if (isCurrentPaidActive) {
           const PLAN_RANK = { FREE: 0, STARTER: 1, BUSINESS: 2, PREMIUM: 3 };
           const currentRank =
@@ -102,6 +108,21 @@ export class PaymentController {
           if (targetRank < currentRank) {
             throw new AppError(
               "Plan downgrade is not permitted while an active higher-tier subscription is in effect.",
+              400,
+              "DOWNGRADE_RESTRICTED",
+            );
+          }
+
+          const BILLING_INTERVAL_RANK = { MONTHLY: 1, QUARTERLY: 2, YEARLY: 3 };
+          const currentDurationRank =
+            BILLING_INTERVAL_RANK[
+              String(currentSubDetails?.subscription?.billingInterval || "MONTHLY").toUpperCase()
+            ] ?? 0;
+          const targetDurationRank =
+            BILLING_INTERVAL_RANK[String(billingInterval || "MONTHLY").toUpperCase()] ?? 0;
+          if (targetRank === currentRank && targetDurationRank < currentDurationRank) {
+            throw new AppError(
+              "Switching to a shorter billing duration is not permitted while an active longer-duration subscription is in effect.",
               400,
               "DOWNGRADE_RESTRICTED",
             );

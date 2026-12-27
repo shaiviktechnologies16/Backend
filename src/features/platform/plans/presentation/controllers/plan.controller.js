@@ -9,6 +9,7 @@ export class PlanController {
     updatePlanUseCase,
     deletePlanUseCase,
     updatePlanUsageLimitUseCase,
+    updatePlanModelsUseCase,
     assignPlanToOrganizationUseCase,
     entitlementService,
     invoiceService,
@@ -19,6 +20,7 @@ export class PlanController {
     this.updatePlanUseCase = updatePlanUseCase;
     this.deletePlanUseCase = deletePlanUseCase;
     this.updatePlanUsageLimitUseCase = updatePlanUsageLimitUseCase;
+    this.updatePlanModelsUseCase = updatePlanModelsUseCase;
     this.assignPlanToOrganizationUseCase = assignPlanToOrganizationUseCase;
     this.entitlementService = entitlementService;
     this.invoiceService = invoiceService;
@@ -108,6 +110,22 @@ export class PlanController {
     }
   };
 
+  updatePlanModels = async (req, res, next) => {
+    try {
+      const data = await this.updatePlanModelsUseCase.execute(
+        req.params.id,
+        req.body.aiModelIds,
+      );
+
+      res.json({
+        success: true,
+        data,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   assignPlanToOrganization = async (req, res, next) => {
     try {
       const data = await this.assignPlanToOrganizationUseCase.execute(
@@ -167,8 +185,13 @@ export class PlanController {
           : billingInterval === "QUARTERLY"
             ? Math.round(monthlyPrice * 3 * 0.9)
             : monthlyPrice;
+      const targetPlanCode = targetPlan.code?.toUpperCase();
+      const targetPlanName = targetPlan.name?.toUpperCase();
       const isFreePlan =
-        targetPlan.code?.toUpperCase() === "FREE" && priceForInterval <= 0;
+        (targetPlanCode === "FREE" ||
+          targetPlanCode === "F-00" ||
+          targetPlanName === "FREE") &&
+        priceForInterval <= 0;
 
       if (!isFreePlan) {
         return res.status(402).json({

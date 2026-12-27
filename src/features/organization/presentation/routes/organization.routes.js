@@ -14,6 +14,7 @@ const createOrganizationRoutes = (
   {
     platformManageMiddleware,
     platformAdminMiddleware,
+    logoManageMiddleware = platformManageMiddleware,
   },
 ) => {
   const router = Router();
@@ -58,7 +59,7 @@ const createOrganizationRoutes = (
 
   router.patch(
     "/:organizationId/logo",
-    ...platformManageMiddleware,
+    ...logoManageMiddleware,
     uploadSingleFile,
     organizationController.updateLogo,
   );

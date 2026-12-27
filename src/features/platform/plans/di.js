@@ -6,6 +6,7 @@ import { GetPlansUseCase } from "./application/use-cases/get-plans.usecase.js";
 import { UpdatePlanUseCase } from "./application/use-cases/update-plan.usecase.js";
 import { DeletePlanUseCase } from "./application/use-cases/delete-plan.usecase.js";
 import { UpdatePlanUsageLimitUseCase } from "./application/use-cases/update-plan-usage-limit.usecase.js";
+import { UpdatePlanModelsUseCase } from "./application/use-cases/update-plan-models.usecase.js";
 import { CheckPlanUsageUseCase } from "./application/use-cases/check-plan-usage.usecase.js";
 import { AssignPlanToOrganizationUseCase } from "./application/use-cases/assign-plan-to-organization.usecase.js";
 import { EntitlementService } from "./application/services/entitlement.service.js";
@@ -35,8 +36,11 @@ export function createPlansModule({
     planRepository,
   );
 
+  const updatePlanModelsUseCase = new UpdatePlanModelsUseCase(planRepository);
+
   const assignPlanToOrganizationUseCase = new AssignPlanToOrganizationUseCase(
     planRepository,
+    organizationModelEntitlementService,
   );
 
   const checkPlanUsageUseCase = new CheckPlanUsageUseCase({
@@ -50,6 +54,7 @@ export function createPlansModule({
     updatePlanUseCase,
     deletePlanUseCase,
     updatePlanUsageLimitUseCase,
+    updatePlanModelsUseCase,
     assignPlanToOrganizationUseCase,
     entitlementService,
     invoiceService,
@@ -64,6 +69,7 @@ export function createPlansModule({
     updatePlanUseCase,
     deletePlanUseCase,
     updatePlanUsageLimitUseCase,
+    updatePlanModelsUseCase,
     assignPlanToOrganizationUseCase,
     checkPlanUsageUseCase,
     planController,

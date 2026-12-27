@@ -80,6 +80,17 @@ export class OrganizationInvitationRepositoryImpl extends OrganizationInvitation
     return entity ? this.toDomain(entity) : null;
   }
 
+  async findAllByOrganizationId(organizationId, manager = null) {
+    const repository = this.getRepository(manager);
+
+    const entities = await repository.find({
+      where: { organizationId },
+      order: { createdAt: "DESC" },
+    });
+
+    return entities.map((entity) => this.toDomain(entity));
+  }
+
   async findPendingByOrganizationAndEmail(
     organizationId,
     email,

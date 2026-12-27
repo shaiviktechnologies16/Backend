@@ -221,6 +221,8 @@ const organizationInvitationModule = createOrganizationInvitationModule({
   userRepository,
   passwordService,
   rbacRepository,
+  emailService,
+  getPlatformConfigUseCase: platformConfigModule.getPlatformConfigUseCase,
 });
 
 const organizationModule = createOrganizationModule({
@@ -367,6 +369,9 @@ const publicChatModule = createPublicChatModule({
   agentRepository: agentModule.agentRepository,
   getPublicOrganizationUseCase: organizationModule.getPublicOrganizationUseCase,
   checkPlanUsageUseCase: planModule.checkPlanUsageUseCase,
+  organizationFeatureAccessRepository:
+    organizationFeatureAccessModule.organizationFeatureAccessRepository,
+  getPlatformConfigUseCase: platformConfigModule.getPlatformConfigUseCase,
   conversationLearningService,
 });
 

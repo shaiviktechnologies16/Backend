@@ -15,6 +15,13 @@ const widgetConfigSchema = Joi.object({
 
   showBranding: Joi.boolean().optional(),
 
+  logoUrl: Joi.string()
+    .trim()
+    .max(1000)
+    .pattern(/^(https?:\/\/.+|\/(?!\/).*)$/)
+    .allow("", null)
+    .optional(),
+
   suggestedQuestions: Joi.array()
     .items(Joi.string().trim().max(200).allow("", null))
     .max(5)

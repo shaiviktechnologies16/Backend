@@ -15,10 +15,13 @@ export class GetPlanUseCase {
     }
 
     const usageLimit = await this.planRepository.findUsageLimit(id);
+    const aiModels = await this.planRepository.findModelsByPlan(id);
 
     return {
       ...plan,
       usageLimit,
+      aiModels,
+      aiModelIds: aiModels.map((m) => m.id),
     };
   }
 }

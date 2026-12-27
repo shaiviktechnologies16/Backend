@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { AppError } from "../../../../../common/errors/AppError.js";
+import { resolveFrontendBaseUrl } from "../../../../../common/utils/url-config.js";
 import { passwordResetTemplate } from "../../../../notification/infrastructure/templates/password-reset.template.js";
 
 const GENERIC_MESSAGE =
@@ -50,8 +51,8 @@ export class RequestPasswordResetUseCase {
       (await this.getPlatformConfigUseCase.getValue("PLATFORM_NAME")) ||
       process.env.PLATFORM_NAME ||
       "Shaivik AI";
-    const frontendUrl = configuredUrl || process.env.FRONTEND_URL || "http://localhost:3001";
-    const resetUrl = `${frontendUrl.replace(/\/$/, "")}/admin/reset-password?token=${encodeURIComponent(rawToken)}&portal=${String(portal).toLowerCase()}`;
+    const frontendUrl = resolveFrontendBaseUrl(configuredUrl);
+    const resetUrl = `${frontendUrl}/admin/reset-password?token=${encodeURIComponent(rawToken)}&portal=${String(portal).toLowerCase()}`;
     const { subject, html } = passwordResetTemplate({
       resetUrl,
       userName: user.name,

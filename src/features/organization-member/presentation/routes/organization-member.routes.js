@@ -37,6 +37,12 @@ const createOrganizationMemberRoutes = (
 
   const checkMemberLimit = (req, res, next) => {
     if (!entitlementMiddleware) return next();
+    if (
+      req.user?.platformRole === "PLATFORM_ADMIN" ||
+      req.user?.platformRole === "PLATFORM_MANAGER"
+    ) {
+      return next();
+    }
     entitlementMiddleware.enforceResourceLimit("TEAM_MEMBERS")(req, res, next);
   };
 

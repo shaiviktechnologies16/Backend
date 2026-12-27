@@ -4,6 +4,7 @@ import {
   createPlanValidator,
   updatePlanValidator,
   updateUsageLimitValidator,
+  updatePlanModelsValidator,
 } from "../validators/plan.validator.js";
 
 export function createPlanRoutes({
@@ -116,6 +117,13 @@ export function createPlanRoutes({
     ...middleware,
     updateUsageLimitValidator,
     planController.updateUsageLimit,
+  );
+
+  router.put(
+    "/:id/models",
+    ...middleware,
+    updatePlanModelsValidator,
+    planController.updatePlanModels,
   );
 
   router.get("/:id", ...middleware, planController.getPlan);

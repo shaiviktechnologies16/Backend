@@ -7,11 +7,15 @@ export const createPublicChatModule = ({
   agentRepository,
   getPublicOrganizationUseCase,
   checkPlanUsageUseCase,
+  organizationFeatureAccessRepository = null,
+  getPlatformConfigUseCase = null,
   conversationLearningService = null,
 }) => {
   const publicAgentConfigUseCase = new GetPublicAgentConfigUseCase({
     agentRepository,
     getPublicOrganizationUseCase,
+    organizationFeatureAccessRepository,
+    getPlatformConfigUseCase,
   });
 
   const publicChatAbuseRepository = new PublicChatAbuseRepositoryImpl();

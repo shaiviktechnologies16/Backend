@@ -122,3 +122,35 @@ export const updateUsageLimitValidator = (req, res, next) => {
 
   next();
 };
+
+export const updatePlanModelsValidator = (req, res, next) => {
+  const { aiModelIds } = req.body ?? {};
+
+  if (!Array.isArray(aiModelIds)) {
+    return res.status(400).json({
+      success: false,
+      error: {
+        code: "INVALID_AI_MODEL_IDS",
+        message: "aiModelIds must be an array of model UUIDs.",
+      },
+    });
+  }
+
+  const uuidRegex =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const invalid = aiModelIds.find(
+    (id) => typeof id !== "string" || !uuidRegex.test(id),
+  );
+
+  if (invalid !== undefined) {
+    return res.status(400).json({
+      success: false,
+      error: {
+        code: "INVALID_AI_MODEL_ID",
+        message: `Invalid AI model UUID: ${invalid}.`,
+      },
+    });
+  }
+
+  next();
+};

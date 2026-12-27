@@ -946,6 +946,74 @@ app.use(
         PlatformRole.PLATFORM_MANAGER,
       ]),
     ],
+    logoManageMiddleware: [
+      authMiddleware,
+      async (req, res, next) => {
+        const userId = req.user?.id;
+        const organizationId = req.params.organizationId;
+
+        if (!userId || !organizationId) {
+          return res.status(401).json({
+            success: false,
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Authentication required.",
+            },
+          });
+        }
+
+        try {
+          await adminModule.requirePlatformRoleUseCase.execute(userId, [
+            PlatformRole.PLATFORM_ADMIN,
+            PlatformRole.PLATFORM_MANAGER,
+          ]);
+          return next();
+        } catch {
+          // Not a platform admin/manager — check active OWNER/ADMIN membership
+        }
+
+        try {
+          const isUuid =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+              organizationId,
+            );
+          if (!isUuid) {
+            return res.status(400).json({
+              success: false,
+              error: {
+                code: "INVALID_ORGANIZATION_ID",
+                message: "Invalid organization ID.",
+              },
+            });
+          }
+
+          const member =
+            await organizationMemberModule.organizationMemberRepository.findByOrganizationAndUser(
+              organizationId,
+              userId,
+            );
+
+          if (
+            member &&
+            member.status === "ACTIVE" &&
+            ["OWNER", "ADMIN"].includes(member.role)
+          ) {
+            return next();
+          }
+
+          return res.status(403).json({
+            success: false,
+            error: {
+              code: "ORGANIZATION_LOGO_UPDATE_FORBIDDEN",
+              message:
+                "Only platform admins or organization owners/admins can update the organization logo.",
+            },
+          });
+        } catch (err) {
+          return next(err);
+        }
+      },
+    ],
     platformAdminMiddleware: [
       authMiddleware,
       requirePlatformRole(adminModule.requirePlatformRoleUseCase, [
@@ -985,6 +1053,7 @@ app.use(
     authMiddleware,
     entitlementMiddleware,
     contextModule.middlewares.organizationContextMiddleware,
+    requireOrganizationViewPermission,
     requireOrganizationUpdatePermission,
   ),
 );

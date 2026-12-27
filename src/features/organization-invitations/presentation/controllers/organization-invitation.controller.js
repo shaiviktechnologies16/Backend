@@ -3,6 +3,9 @@ export class OrganizationInvitationController {
     createOrganizationInvitationUseCase,
     validateOrganizationInvitationUseCase,
     acceptOrganizationInvitationUseCase,
+    listOrganizationInvitationsUseCase,
+    resendOrganizationInvitationUseCase,
+    deleteOrganizationInvitationUseCase,
   ) {
     this.createOrganizationInvitationUseCase =
       createOrganizationInvitationUseCase;
@@ -12,7 +15,68 @@ export class OrganizationInvitationController {
 
     this.acceptOrganizationInvitationUseCase =
       acceptOrganizationInvitationUseCase;
+
+    this.listOrganizationInvitationsUseCase =
+      listOrganizationInvitationsUseCase;
+
+    this.resendOrganizationInvitationUseCase =
+      resendOrganizationInvitationUseCase;
+
+    this.deleteOrganizationInvitationUseCase =
+      deleteOrganizationInvitationUseCase;
   }
+
+  deleteInvitation = async (req, res, next) => {
+    try {
+      const result = await this.deleteOrganizationInvitationUseCase.execute({
+        invitationId: req.params.invitationId,
+        organizationId: req.context.organization.id,
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: "Invitation deleted successfully.",
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  listInvitations = async (req, res, next) => {
+    try {
+      const invitations =
+        await this.listOrganizationInvitationsUseCase.execute(
+          req.context.organization.id,
+        );
+
+      return res.status(200).json({
+        success: true,
+        data: invitations,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  resendInvitation = async (req, res, next) => {
+    try {
+      const invitation =
+        await this.resendOrganizationInvitationUseCase.execute({
+          invitationId: req.params.invitationId,
+          organizationId: req.context.organization.id,
+          requestedBy: req.user?.id,
+        });
+
+      return res.status(200).json({
+        success: true,
+        message: "Invitation email resent successfully.",
+        data: invitation,
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
 
   createInvitation = async (req, res, next) => {
     try {

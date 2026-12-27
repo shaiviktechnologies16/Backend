@@ -19,6 +19,10 @@ export class ValidateOrganizationInvitationUseCase {
       throw new Error("Invitation not found.");
     }
 
+    if (invitation.status === InvitationStatus.EXPIRED) {
+      throw new Error("Invitation has expired.");
+    }
+
     if (invitation.status !== InvitationStatus.PENDING) {
       throw new Error("Invitation is no longer valid.");
     }

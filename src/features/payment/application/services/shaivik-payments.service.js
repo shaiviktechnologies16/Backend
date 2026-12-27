@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { resolveCheckoutBaseUrl } from "../../../../common/utils/url-config.js";
 import { AppError } from "../../../../common/errors/AppError.js";
 import {
   MAX_CLIENT_WEBHOOK_ATTEMPTS,
@@ -126,12 +127,7 @@ export class ShaivikPaymentsService {
     this.repo = repository;
     this.providerFactory = providerFactory;
     this.encryption = encryptionService;
-    this.checkoutBaseUrl = (
-      checkoutBaseUrl ||
-      process.env.SHAIVIK_PAY_BASE_URL ||
-      process.env.FRONTEND_URL ||
-      "http://localhost:3001"
-    ).replace(/\/+$/, "");
+    this.checkoutBaseUrl = resolveCheckoutBaseUrl(checkoutBaseUrl);
     this.auditLogFn = auditLogFn;
     this.httpFetch = httpFetch;
     this.securityAlerts = securityAlerts || new PaymentSecurityAlertService();

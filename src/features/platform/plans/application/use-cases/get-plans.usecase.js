@@ -6,11 +6,19 @@ export class GetPlansUseCase {
   async execute() {
     const plans = await this.planRepository.findAll();
 
-    return Promise.all(
-      plans.map(async (plan) => ({
+    const result = [];
+    for (const plan of plans) {
+      const usageLimit = await this.planRepository.findUsageLimit(plan.id);
+      const aiModels = await this.planRepository.findModelsByPlan(plan.id);
+
+      result.push({
         ...plan,
-        usageLimit: await this.planRepository.findUsageLimit(plan.id),
-      })),
-    );
+        usageLimit,
+        aiModels,
+        aiModelIds: aiModels.map((m) => m.id),
+      });
+    }
+
+    return result;
   }
 }

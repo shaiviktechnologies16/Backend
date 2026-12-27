@@ -1,4 +1,5 @@
 import { asyncHandler } from "../../../../common/utils/asyncHandler.js";
+import { AppError } from "../../../../common/errors/AppError.js";
 import { UploadPurpose } from "../../domain/constants/upload-purpose.js";
 
 export class UploadController {
@@ -61,6 +62,20 @@ export class UploadController {
 
   upload = asyncHandler(async (req, res) => {
     const { purpose, sourceUrl = null, metadata = null } = req.body;
+    const perms = Array.isArray(req.uploadPermissions)
+      ? req.uploadPermissions
+      : [];
+    if (perms.length > 0) {
+      const allowed =
+        purpose === UploadPurpose.AGENT_LOGO
+          ? perms.includes("agents.create") ||
+            perms.includes("agents.update") ||
+            perms.includes("knowledge.create")
+          : perms.includes("knowledge.create");
+      if (!allowed) {
+        throw new AppError("Permission denied.", 403, "PERMISSION_DENIED");
+      }
+    }
 
     const organizationId = req.context?.organization?.id || null;
 

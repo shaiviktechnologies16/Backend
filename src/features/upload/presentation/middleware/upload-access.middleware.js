@@ -22,8 +22,10 @@ export const requireUploadPermission =
           req.user.id,
         );
 
-        const hasPermission = permissions.some(
-          (item) => item.permissionKey === "knowledge.create",
+        const hasPermission = permissions.some((item) =>
+          ["knowledge.create", "agents.create", "agents.update"].includes(
+            item.permissionKey,
+          ),
         );
 
         if (!hasPermission) {
@@ -33,6 +35,8 @@ export const requireUploadPermission =
             "PERMISSION_DENIED",
           );
         }
+
+        req.uploadPermissions = permissions.map((item) => item.permissionKey);
 
         return next();
       }
@@ -79,8 +83,10 @@ export const requireUploadPermission =
           );
       }
 
-      const hasPermission = permissions.some(
-        (item) => item.permissionKey === "knowledge.create",
+      const hasPermission = permissions.some((item) =>
+        ["knowledge.create", "agents.create", "agents.update"].includes(
+          item.permissionKey,
+        ),
       );
 
       if (!hasPermission) {
@@ -90,6 +96,8 @@ export const requireUploadPermission =
           "PERMISSION_DENIED",
         );
       }
+
+      req.uploadPermissions = permissions.map((item) => item.permissionKey);
 
       next();
     } catch (error) {

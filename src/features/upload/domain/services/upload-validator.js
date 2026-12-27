@@ -61,6 +61,10 @@ export class UploadValidator {
       throw new Error("ORGANIZATION_ID_REQUIRED");
     }
 
+    if (purpose === UploadPurpose.AGENT_LOGO && !organizationId) {
+      throw new Error("ORGANIZATION_ID_REQUIRED");
+    }
+
     if (purpose === UploadPurpose.KNOWLEDGE_FILE && !projectId) {
       throw new Error("PROJECT_ID_REQUIRED");
     }

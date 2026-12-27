@@ -31,6 +31,14 @@ export class PlanRepository {
     throw new Error("Method not implemented");
   }
 
+  async findModelsByPlan(planId) {
+    throw new Error("Method not implemented");
+  }
+
+  async updatePlanModels(planId, aiModelIds) {
+    throw new Error("Method not implemented");
+  }
+
   async getUsageStats({ organizationId, startDate }) {
     throw new Error("Method not implemented");
   }

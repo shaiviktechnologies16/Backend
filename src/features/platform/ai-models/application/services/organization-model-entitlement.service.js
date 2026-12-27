@@ -11,20 +11,39 @@ export class OrganizationModelEntitlementService {
   async ensureDefaultModelsExist(runner = this.dataSource) {
     const defaultModels = [
       {
-        provider: "ollama",
-        model: "qwen3:8b",
-        display_name: "Qwen 3 8B",
+        provider: "openai",
+        model: "nvidia/nemotron-3-super-120b-a12b:free",
+        display_name: "Nemotron 3 Super 120B",
         capability: "CHAT",
-        description: "Standard efficient open-weight LLM for AI agents",
+        description:
+          "Primary high-capacity conversational and reasoning model by NVIDIA via OpenRouter",
         status: "ACTIVE",
       },
       {
-        provider: "ollama",
-        model: "qwen2.5vl:7b",
-        display_name: "Qwen 2.5 VL 7B",
+        provider: "openai",
+        model: "nvidia/nemotron-3.5-super-vl:free",
+        display_name: "Nemotron 3.5 Super VL",
         capability: "CHAT",
         description:
-          "Multimodal vision-language open-weight model for AI agents",
+          "Multimodal vision-language model with tool calling by NVIDIA via OpenRouter",
+        status: "ACTIVE",
+      },
+      {
+        provider: "openai",
+        model: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        display_name: "Nemotron 3 Nano Omni Reasoning",
+        capability: "CHAT",
+        description:
+          "Fast reasoning model by NVIDIA via OpenRouter",
+        status: "ACTIVE",
+      },
+      {
+        provider: "openai",
+        model: "nvidia/nemotron-3-embed-1b:free",
+        display_name: "Nemotron 3 Embed 1B",
+        capability: "EMBEDDING",
+        description:
+          "Text embedding model by NVIDIA via OpenRouter for RAG and Knowledge Base",
         status: "ACTIVE",
       },
       {
@@ -69,128 +88,63 @@ export class OrganizationModelEntitlementService {
 
   /**
    * Resolve entitled AI models for a specific plan code, ID, or slug.
+   * Uses explicit mappings from `plan_ai_models` when configured for the plan;
+   * otherwise falls back to active non-Qwen models so purchases always assign models.
    */
   async getEntitledModelsForPlan(planCodeOrId, runner = this.dataSource) {
     await this.ensureDefaultModelsExist(runner);
 
-    let planCode = (planCodeOrId || "").toUpperCase().trim();
-    let planSlug = (planCodeOrId || "").toLowerCase().trim();
-    let planName = (planCodeOrId || "").toUpperCase().trim();
+    const identifier = String(planCodeOrId || "").trim();
+    if (identifier) {
+      const isUuid =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          identifier,
+        );
 
-    if (planCodeOrId) {
-      const planRes = await runner.query(
-        `SELECT id, code, slug, name FROM plans WHERE id::text = $1 OR code ILIKE $1 OR slug ILIKE $1 OR name ILIKE $1 LIMIT 1`,
-        [planCodeOrId],
+      const planRows = await runner.query(
+        isUuid
+          ? `SELECT id FROM plans WHERE id = $1 LIMIT 1`
+          : `SELECT id FROM plans
+             WHERE UPPER(code) = UPPER($1)
+                OR LOWER(slug) = LOWER($1)
+                OR UPPER(name) = UPPER($1)
+             LIMIT 1`,
+        [identifier],
       );
 
-      if (planRes[0]) {
-        planCode = (planRes[0].code || "").toUpperCase().trim();
-        planSlug = (planRes[0].slug || "").toLowerCase().trim();
-        planName = (planRes[0].name || "").toUpperCase().trim();
+      if (planRows[0]?.id) {
+        try {
+          const mappedModels = await runner.query(
+            `SELECT m.id, m.provider, m.model, m.display_name, m.capability, m.status
+             FROM plan_ai_models pam
+             INNER JOIN ai_models m ON m.id = pam.ai_model_id
+             WHERE pam.plan_id = $1
+               AND m.status = 'ACTIVE'
+             ORDER BY m.display_name ASC`,
+            [planRows[0].id],
+          );
+
+          if (mappedModels.length > 0) {
+            return mappedModels;
+          }
+        } catch (err) {
+          // If plan_ai_models table does not exist yet in an older environment,
+          // fall back gracefully to active non-Qwen models.
+          console.warn(
+            "[MODEL ENTITLEMENT] plan_ai_models lookup skipped:",
+            err?.message || err,
+          );
+        }
       }
     }
 
-    const isFree =
-      planCode === "FREE" ||
-      planCode.startsWith("F-") ||
-      planSlug === "free" ||
-      planName.includes("FREE");
-
-    const isStarter =
-      planCode === "STARTER" ||
-      planCode.startsWith("S-") ||
-      planSlug === "starter" ||
-      planName.includes("STARTER");
-
-    const isBusiness =
-      planCode === "BUSINESS" ||
-      planCode.startsWith("B-") ||
-      planSlug === "business" ||
-      planName.includes("BUSINESS");
-
-    const isPremium =
-      planCode === "PREMIUM" ||
-      planCode.startsWith("P-") ||
-      planSlug === "premium" ||
-      planName.includes("PREMIUM");
-
-    if (isFree) {
-      let models = await runner.query(
-        `SELECT id, provider, model, display_name, capability, status
-         FROM ai_models
-         WHERE status = 'ACTIVE' AND (
-           model = 'qwen3:8b' OR model ILIKE '%qwen3%' OR display_name ILIKE '%qwen 3%' OR display_name ILIKE '%qwen3%'
-         )
-         ORDER BY (CASE WHEN model = 'qwen3:8b' THEN 0 ELSE 1 END) ASC
-         LIMIT 1`,
-      );
-
-      if (models.length === 0) {
-        models = await runner.query(
-          `SELECT id, provider, model, display_name, capability, status
-           FROM ai_models
-           WHERE status = 'ACTIVE' AND (model ILIKE '%qwen%' OR display_name ILIKE '%qwen%')
-           ORDER BY created_at ASC LIMIT 1`,
-        );
-      }
-
-      if (models.length === 0) {
-        models = await runner.query(
-          `SELECT id, provider, model, display_name, capability, status
-           FROM ai_models
-           WHERE status = 'ACTIVE' AND capability = 'CHAT'
-           ORDER BY created_at ASC LIMIT 1`,
-        );
-      }
-
-      if (models.length === 0) {
-        models = await runner.query(
-          `SELECT id, provider, model, display_name, capability, status
-           FROM ai_models
-           WHERE status = 'ACTIVE'
-           ORDER BY created_at ASC LIMIT 1`,
-        );
-      }
-
-      return models;
-    }
-
-    if (isStarter) {
-      let models = await runner.query(
-        `SELECT id, provider, model, display_name, capability, status
-         FROM ai_models
-         WHERE status = 'ACTIVE' AND (
-           model = 'qwen3:8b' OR model ILIKE '%qwen3%' OR display_name ILIKE '%qwen 3%' OR display_name ILIKE '%qwen3%'
-           OR model = 'qwen2.5vl:7b' OR model ILIKE '%qwen2.5vl%' OR model ILIKE '%qwen2.5%' OR display_name ILIKE '%qwen 2.5%' OR display_name ILIKE '%qwen2.5%'
-         )
-         ORDER BY (CASE WHEN model = 'qwen3:8b' THEN 0 ELSE 1 END) ASC`,
-      );
-
-      if (models.length === 0) {
-        models = await runner.query(
-          `SELECT id, provider, model, display_name, capability, status
-           FROM ai_models
-           WHERE status = 'ACTIVE' AND capability = 'CHAT'
-           LIMIT 2`,
-        );
-      }
-
-      return models;
-    }
-
-    if (isBusiness || isPremium) {
-      return runner.query(
-        `SELECT id, provider, model, display_name, capability, status
-         FROM ai_models
-         WHERE status = 'ACTIVE'`,
-      );
-    }
-
-    // Default fallback for custom or unknown active plans: return active models
     return runner.query(
       `SELECT id, provider, model, display_name, capability, status
        FROM ai_models
-       WHERE status = 'ACTIVE'`,
+       WHERE status = 'ACTIVE'
+         AND model NOT ILIKE '%qwen%'
+         AND display_name NOT ILIKE '%qwen%'
+       ORDER BY display_name ASC`,
     );
   }
 
@@ -201,12 +155,14 @@ export class OrganizationModelEntitlementService {
    * @param {string} params.organizationId
    * @param {string} [params.planCode]
    * @param {string} [params.planId]
+   * @param {boolean} [params.strict=false] - When true (plan purchase/change), remove models not in the target plan
    * @param {Object} [params.runner] - Optional database query runner / entity manager
    */
   async syncOrganizationModelEntitlements({
     organizationId,
     planCode = null,
     planId = null,
+    strict = false,
     runner = null,
   }) {
     if (!organizationId) {
@@ -219,7 +175,7 @@ export class OrganizationModelEntitlementService {
 
     const db = runner || this.dataSource;
 
-    let targetPlanCode = planCode || planId;
+    let targetPlanCode = planId || planCode;
 
     if (!targetPlanCode) {
       const subPlanRes = await db.query(
@@ -261,6 +217,25 @@ export class OrganizationModelEntitlementService {
 
     const entitledModelIds = entitledModels.map((m) => m.id);
 
+    // Remove deprecated Qwen model assignments from the organization
+    await db.query(
+      `DELETE FROM organization_model_access oma
+       USING ai_models m
+       WHERE oma.ai_model_id = m.id
+         AND oma.organization_id = $1
+         AND (m.model ILIKE '%qwen%' OR m.display_name ILIKE '%qwen%')`,
+      [organizationId],
+    );
+
+    if (strict && entitledModelIds.length > 0) {
+      await db.query(
+        `DELETE FROM organization_model_access
+         WHERE organization_id = $1
+           AND NOT (ai_model_id = ANY($2::uuid[]))`,
+        [organizationId, entitledModelIds],
+      );
+    }
+
     if (entitledModelIds.length > 0) {
       for (const modelId of entitledModelIds) {
         await db.query(
@@ -272,8 +247,8 @@ export class OrganizationModelEntitlementService {
       }
     }
 
-    // Note: Do not delete existing organization_model_access rows. Administrator model assignments
-    // must persist independently of plan default seeding.
+    // Manual administrator model assignments persist between plan changes
+    // (non-strict sync only adds missing plan models and removes deprecated Qwen models).
     return {
       organizationId,
       planCode: targetPlanCode,

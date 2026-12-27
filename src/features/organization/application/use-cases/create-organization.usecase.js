@@ -54,28 +54,21 @@ export class CreateOrganizationUseCase {
     const result = await this.dataSource.transaction(async (manager) => {
       const email = ownerEmail.trim().toLowerCase();
 
-      const existingUser = await this.userRepository.findByEmail(
-        email,
-        manager,
-      );
-
-      if (existingUser) {
-        throw new AppError(
-          "A user already exists with this email.",
-          409,
-          "USER_EMAIL_ALREADY_EXISTS",
-        );
-      }
-
       const existingInvitation =
         await this.organizationInvitationRepository.findByEmail(email, manager);
 
       if (existingInvitation) {
-        throw new AppError(
-          "This owner email is already assigned to another organization.",
-          409,
-          "OWNER_EMAIL_ALREADY_EXISTS",
+        const [activeInvitedOrg] = await manager.query(
+          `SELECT id FROM organizations WHERE id = $1 AND deleted_at IS NULL LIMIT 1`,
+          [existingInvitation.organizationId],
         );
+        if (activeInvitedOrg) {
+          throw new AppError(
+            "This owner email already has a pending invitation for another organization.",
+            409,
+            "OWNER_EMAIL_ALREADY_EXISTS",
+          );
+        }
       }
 
       const baseSlug = generateSlug(name);
@@ -83,7 +76,12 @@ export class CreateOrganizationUseCase {
       let slug = baseSlug;
       let counter = 1;
 
-      while (await this.organizationRepository.findBySlug(slug, manager)) {
+      while (true) {
+        const [existingSlugRow] = await manager.query(
+          `SELECT id FROM organizations WHERE slug = $1 LIMIT 1`,
+          [slug],
+        );
+        if (!existingSlugRow) break;
         slug = `${baseSlug}-${counter++}`;
       }
 
@@ -160,6 +158,14 @@ export class CreateOrganizationUseCase {
         manager,
       );
 
+      await manager.query(
+        `INSERT INTO organization_feature_access (organization_id, feature, enabled, created_at, updated_at)
+         VALUES ($1, 'CLIENT_ADMIN_WORKSPACE', true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+         ON CONFLICT (organization_id, feature)
+         DO UPDATE SET enabled = true, updated_at = CURRENT_TIMESTAMP`,
+        [createdOrganization.id],
+      );
+
       const invitation = new OrganizationInvitationEntity({
         organizationId: createdOrganization.id,
         email,
@@ -208,7 +214,7 @@ export class CreateOrganizationUseCase {
         ? await this.getPlatformConfigUseCase.getValue("PLATFORM_NAME")
         : null;
       const configuredSenderName = configuredFrom?.match(/^\s*([^<]+?)\s*</)?.[1]?.trim();
-      const inviterName = configuredSenderName || configuredPlatformName || envConfig.platform.name;
+      const inviterName = configuredPlatformName || envConfig.platform.name || configuredSenderName;
 
       await this.emailService.sendOrganizationInvitation({
         email: result.email,

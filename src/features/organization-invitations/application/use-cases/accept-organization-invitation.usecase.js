@@ -43,6 +43,14 @@ export class AcceptOrganizationInvitationUseCase {
         );
       }
 
+      if (invitation.status === InvitationStatus.EXPIRED) {
+        throw new AppError(
+          "Invitation has expired.",
+          400,
+          "INVITATION_EXPIRED",
+        );
+      }
+
       if (invitation.status !== InvitationStatus.PENDING) {
         throw new AppError(
           "Invitation is no longer valid.",

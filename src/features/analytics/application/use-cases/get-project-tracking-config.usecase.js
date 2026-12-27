@@ -1,4 +1,8 @@
 import { AppError } from "../../../../common/errors/AppError.js";
+import {
+  resolveBackendBaseUrl,
+  resolveFrontendBaseUrl,
+} from "../../../../common/utils/url-config.js";
 
 export class GetProjectTrackingConfigUseCase {
   constructor({ projectAnalyticsRepository, projectRepository }) {
@@ -27,12 +31,8 @@ export class GetProjectTrackingConfigUseCase {
       });
     }
 
-    const host =
-      process.env.FRONTEND_URL || "https://admin.shaiviktechnologies.in";
-    const apiHost =
-      process.env.BACKEND_PUBLIC_URL ||
-      process.env.BACKEND_URL ||
-      "https://shaivik-ai.onrender.com";
+    const host = resolveFrontendBaseUrl();
+    const apiHost = resolveBackendBaseUrl();
 
     const snippet = `<script
   defer

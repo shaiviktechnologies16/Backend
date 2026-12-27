@@ -66,6 +66,76 @@ export class PlanRepositoryImpl extends PlanRepository {
     return this.findUsageLimit(planId);
   }
 
+  async findModelsByPlan(planId) {
+    try {
+      const rows = await this.dataSource.query(
+        `SELECT m.id, m.provider, m.model, m.display_name, m.capability, m.status
+         FROM plan_ai_models pam
+         INNER JOIN ai_models m ON m.id = pam.ai_model_id
+         WHERE pam.plan_id = $1
+         ORDER BY m.display_name ASC`,
+        [planId],
+      );
+
+      return rows.map((row) => ({
+        id: row.id,
+        provider: row.provider,
+        model: row.model,
+        displayName: row.display_name,
+        capability: row.capability,
+        status: row.status,
+      }));
+    } catch (err) {
+      if (err?.code === "42P01") {
+        return [];
+      }
+      throw err;
+    }
+  }
+
+  async updatePlanModels(planId, aiModelIds = []) {
+    const plan = await this.findById(planId);
+    if (!plan) {
+      throw new Error("Plan not found");
+    }
+
+    const uniqueIds = [...new Set(aiModelIds.filter(Boolean))];
+
+    if (uniqueIds.length > 0) {
+      const validRows = await this.dataSource.query(
+        `SELECT id FROM ai_models WHERE id = ANY($1::uuid[])`,
+        [uniqueIds],
+      );
+      const validIds = new Set(validRows.map((row) => row.id));
+      const invalidIds = uniqueIds.filter((id) => !validIds.has(id));
+      if (invalidIds.length > 0) {
+        const error = new Error(
+          `One or more AI model IDs are invalid: ${invalidIds.join(", ")}`,
+        );
+        error.statusCode = 400;
+        error.code = "INVALID_AI_MODEL_IDS";
+        throw error;
+      }
+    }
+
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query(`DELETE FROM plan_ai_models WHERE plan_id = $1`, [
+        planId,
+      ]);
+
+      for (const aiModelId of uniqueIds) {
+        await manager.query(
+          `INSERT INTO plan_ai_models (plan_id, ai_model_id)
+           VALUES ($1, $2)
+           ON CONFLICT (plan_id, ai_model_id) DO NOTHING`,
+          [planId, aiModelId],
+        );
+      }
+    });
+
+    return this.findModelsByPlan(planId);
+  }
+
   async countOrganizations(planId) {
     return this.dataSource.manager.count("Organization", {
       where: { planId },

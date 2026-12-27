@@ -1,4 +1,5 @@
 import { AppError } from "../../../../common/errors/AppError.js";
+import { resolveFrontendBaseUrl } from "../../../../common/utils/url-config.js";
 
 export class SendHandoverNotificationToWhatsappUseCase {
   constructor({
@@ -186,9 +187,7 @@ export class SendHandoverNotificationToWhatsappUseCase {
     lastMessage,
     lead = null,
   }) {
-    const baseUrl = (
-      process.env.FRONTEND_URL || "https://admin.shaiviktechnologies.in"
-    ).replace(/\/$/, "");
+    const baseUrl = resolveFrontendBaseUrl();
 
     let conversationUrl = `${baseUrl}/workspace/${organizationId}/conversations`;
     const params = [];

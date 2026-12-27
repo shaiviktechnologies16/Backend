@@ -489,6 +489,39 @@ export class EntitlementService {
     };
   }
 
+  async #syncOrganizationPlanFeatures(
+    organizationId,
+    planId,
+    runner = this.dataSource,
+  ) {
+    if (!organizationId || !planId) return;
+    const [featureRows, limitRows] = await Promise.all([
+      runner.query(
+        `SELECT feature_key, is_enabled FROM plan_features WHERE plan_id = $1`,
+        [planId],
+      ),
+      runner.query(
+        `SELECT max_whatsapp_connections FROM plan_usage_limits WHERE plan_id = $1 LIMIT 1`,
+        [planId],
+      ),
+    ]);
+
+    const whatsappFeature = featureRows.find(
+      (row) => String(row.feature_key || "").toUpperCase() === "WHATSAPP",
+    );
+    const maxWhatsapp = Number(limitRows[0]?.max_whatsapp_connections ?? 0);
+    const whatsappEnabled =
+      Boolean(whatsappFeature?.is_enabled) || maxWhatsapp > 0;
+
+    await runner.query(
+      `INSERT INTO organization_feature_access (organization_id, feature, enabled, created_at, updated_at)
+       VALUES ($1, 'WHATSAPP', $2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+       ON CONFLICT (organization_id, feature)
+       DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = CURRENT_TIMESTAMP`,
+      [organizationId, whatsappEnabled],
+    );
+  }
+
   async changeSubscription(
     organizationId,
     targetPlanId,
@@ -512,11 +545,26 @@ export class EntitlementService {
     // Restrict switching to FREE plan if an active paid plan is in effect
     const currentSubDetails =
       await this.getSubscriptionWithPlan(organizationId);
+    const currentPlanCode = String(
+      currentSubDetails?.plan?.code || "",
+    ).toUpperCase();
+    const currentPlanName = String(
+      currentSubDetails?.plan?.name || "",
+    ).toUpperCase();
+    const isCurrentFree =
+      currentPlanCode === "FREE" ||
+      currentPlanCode === "F-00" ||
+      currentPlanName === "FREE" ||
+      Number(currentSubDetails?.plan?.priceMonthly ?? 0) <= 0;
     const isCurrentPaidActive =
-      currentSubDetails?.subscription?.status === "ACTIVE" &&
-      currentSubDetails?.plan?.code !== "FREE";
+      currentSubDetails?.subscription?.status === "ACTIVE" && !isCurrentFree;
+    const targetIsFree =
+      String(plan.code || "").toUpperCase() === "FREE" ||
+      String(plan.code || "").toUpperCase() === "F-00" ||
+      String(plan.name || "").toUpperCase() === "FREE" ||
+      Number(plan.price_monthly ?? 0) <= 0;
 
-    if (isCurrentPaidActive && plan.code === "FREE") {
+    if (isCurrentPaidActive && targetIsFree) {
       throw new AppError(
         "Cannot switch to the Free plan while an active paid subscription is in effect. You can upgrade to another plan or wait until your subscription expires.",
         400,
@@ -560,12 +608,16 @@ export class EntitlementService {
       [organizationId, plan.id, billingInterval],
     );
 
+    await this.#syncOrganizationPlanFeatures(organizationId, plan.id);
+
     if (this.organizationModelEntitlementService) {
       try {
         await this.organizationModelEntitlementService.syncOrganizationModelEntitlements(
           {
             organizationId,
+            planId: plan.id,
             planCode: plan.code,
+            strict: true,
           },
         );
       } catch (err) {
@@ -654,7 +706,7 @@ export class EntitlementService {
 
       const currentRows = await manager.query(
         `
-        SELECT s.status AS subscription_status, p.code AS plan_code
+        SELECT s.status AS subscription_status, p.code AS plan_code, p.name AS plan_name, p.price_monthly AS plan_price_monthly
         FROM subscriptions s
         LEFT JOIN plans p ON p.id = s.plan_id
         WHERE s.organization_id = $1
@@ -663,11 +715,20 @@ export class EntitlementService {
         [organizationId],
       );
       const currentSub = currentRows[0];
+      const currentCode = String(currentSub?.plan_code || "").toUpperCase();
+      const currentName = String(currentSub?.plan_name || "").toUpperCase();
+      const isCurrentFree =
+        currentCode === "FREE" ||
+        currentCode === "F-00" ||
+        currentName === "FREE" ||
+        Number(currentSub?.plan_price_monthly ?? 0) <= 0;
       const isCurrentPaidActive =
-        currentSub?.subscription_status === "ACTIVE" &&
-        currentSub?.plan_code !== "FREE";
+        currentSub?.subscription_status === "ACTIVE" && !isCurrentFree;
 
-      if (isCurrentPaidActive && plan.code === "FREE") {
+      const targetCode = String(plan.code || "").toUpperCase();
+      const targetIsFree = targetCode === "FREE" || targetCode === "F-00";
+
+      if (isCurrentPaidActive && targetIsFree) {
         throw new AppError(
           "Cannot switch to the Free plan while an active paid subscription is in effect.",
           400,
@@ -708,6 +769,8 @@ export class EntitlementService {
         `,
         [organizationId, plan.id, billingInterval],
       );
+
+      await this.#syncOrganizationPlanFeatures(organizationId, plan.id, manager);
     });
 
     if (this.organizationModelEntitlementService) {
@@ -717,9 +780,9 @@ export class EntitlementService {
           [targetPlanId],
         );
         planCode = planCode || planRows[0]?.code;
-        if (planCode) {
+        if (planCode || targetPlanId) {
           await this.organizationModelEntitlementService.syncOrganizationModelEntitlements(
-            { organizationId, planCode },
+            { organizationId, planId: targetPlanId, planCode, strict: true },
           );
         }
       } catch (err) {
@@ -743,6 +806,7 @@ export class EntitlementService {
     }
 
     let revoked = false;
+    let freePlanId = null;
     let freePlanCode = "FREE";
 
     await this.dataSource.transaction(async (manager) => {
@@ -750,8 +814,8 @@ export class EntitlementService {
         `
         SELECT id, code
         FROM plans
-        WHERE code = 'FREE' OR is_default = true
-        ORDER BY (code = 'FREE') DESC
+        WHERE code IN ('FREE', 'F-00') OR is_default = true
+        ORDER BY (code IN ('FREE', 'F-00')) DESC, is_default DESC
         LIMIT 1
         `,
       );
@@ -763,6 +827,7 @@ export class EntitlementService {
         );
       }
       const freePlan = freePlanRows[0];
+      freePlanId = freePlan.id;
       freePlanCode = freePlan.code || "FREE";
 
       const currentRows = await manager.query(
@@ -803,13 +868,23 @@ export class EntitlementService {
         `,
         [organizationId, freePlan.id],
       );
+      await this.#syncOrganizationPlanFeatures(
+        organizationId,
+        freePlan.id,
+        manager,
+      );
       revoked = true;
     });
 
     if (revoked && this.organizationModelEntitlementService) {
       try {
         await this.organizationModelEntitlementService.syncOrganizationModelEntitlements(
-          { organizationId, planCode: freePlanCode },
+          {
+            organizationId,
+            planId: freePlanId,
+            planCode: freePlanCode,
+            strict: true,
+          },
         );
       } catch (err) {
         console.error(
@@ -921,11 +996,19 @@ export class EntitlementService {
         [organizationId, freePlan.id],
       );
 
+      await this.#syncOrganizationPlanFeatures(
+        organizationId,
+        freePlan.id,
+        transactionalEntityManager,
+      );
+
       if (this.organizationModelEntitlementService) {
         await this.organizationModelEntitlementService.syncOrganizationModelEntitlements(
           {
             organizationId,
+            planId: freePlan.id,
             planCode: freePlan.code,
+            strict: true,
             runner: transactionalEntityManager,
           },
         );

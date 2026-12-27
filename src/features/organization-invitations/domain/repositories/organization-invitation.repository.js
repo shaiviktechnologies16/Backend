@@ -15,6 +15,10 @@ export class OrganizationInvitationRepository {
     throw new Error("findByToken() not implemented.");
   }
 
+  async findAllByOrganizationId(organizationId, manager = null) {
+    throw new Error("findAllByOrganizationId() not implemented.");
+  }
+
   async findPendingByOrganizationAndEmail(
     organizationId,
     email,
