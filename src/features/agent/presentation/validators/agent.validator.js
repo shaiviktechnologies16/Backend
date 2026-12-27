@@ -26,6 +26,11 @@ const widgetConfigSchema = Joi.object({
     .items(Joi.string().trim().max(200).allow("", null))
     .max(5)
     .optional(),
+
+  bubbleMessages: Joi.array()
+    .items(Joi.string().trim().max(80).allow("", null))
+    .max(12)
+    .optional(),
 }).default({});
 
 export const createAgentSchema = Joi.object({

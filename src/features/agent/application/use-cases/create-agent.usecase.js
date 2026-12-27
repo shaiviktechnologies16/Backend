@@ -126,6 +126,11 @@ export class CreateAgentUseCase {
                 .map((q) => (typeof q === "string" ? q.trim() : ""))
                 .filter(Boolean)
             : [],
+          bubbleMessages: Array.isArray(widgetConfig.bubbleMessages)
+            ? widgetConfig.bubbleMessages
+                .map((m) => (typeof m === "string" ? m.trim() : ""))
+                .filter(Boolean)
+            : [],
         }
       : {};
 

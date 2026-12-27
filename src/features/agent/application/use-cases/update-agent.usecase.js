@@ -86,6 +86,11 @@ export class UpdateAgentUseCase {
               .map((q) => (typeof q === "string" ? q.trim() : ""))
               .filter(Boolean)
           : [],
+        bubbleMessages: Array.isArray(updateData.widgetConfig.bubbleMessages)
+          ? updateData.widgetConfig.bubbleMessages
+              .map((m) => (typeof m === "string" ? m.trim() : ""))
+              .filter(Boolean)
+          : [],
       };
     }
 
