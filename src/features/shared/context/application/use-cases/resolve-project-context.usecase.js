@@ -3,25 +3,17 @@ import { ContextErrors } from "../../domain/constants/context-errors.js";
 import { AppError } from "../../../../../common/errors/AppError.js";
 
 export class ResolveProjectContextUseCase {
-  constructor({ projectRepository, projectMemberRepository }) {
+  constructor({
+    projectRepository,
+    projectMemberRepository,
+    organizationMemberRepository,
+  }) {
     this.projectRepository = projectRepository;
     this.projectMemberRepository = projectMemberRepository;
+    this.organizationMemberRepository = organizationMemberRepository;
   }
 
   async execute(userId, projectId, organizationId) {
-    const membership = await this.projectMemberRepository.findByProjectAndUser(
-      projectId,
-      userId,
-    );
-
-    if (!membership) {
-      throw new AppError(
-        "Project access denied.",
-        403,
-        ContextErrors.PROJECT_CONTEXT_NOT_FOUND,
-      );
-    }
-
     const project = await this.projectRepository.findById(projectId);
 
     if (!project) {
@@ -40,12 +32,33 @@ export class ResolveProjectContextUseCase {
       );
     }
 
+    const membership = await this.projectMemberRepository.findByProjectAndUser(
+      projectId,
+      userId,
+    );
+
+    const organizationMembership = membership ||
+      (this.organizationMemberRepository
+        ? await this.organizationMemberRepository.findByOrganizationAndUser(
+            project.organizationId,
+            userId,
+          )
+        : null);
+
+    if (!organizationMembership) {
+      throw new AppError(
+        "Project access denied.",
+        403,
+        ContextErrors.PROJECT_CONTEXT_NOT_FOUND,
+      );
+    }
+
     return new ProjectContextEntity({
       id: project.id,
       name: project.name,
       status: project.status,
       organizationId: project.organizationId,
-      role: membership.role,
+      role: organizationMembership.role,
     });
   }
 }

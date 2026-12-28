@@ -13,6 +13,7 @@ export class AgentController {
     enablePublicAgentUseCase,
     disablePublicAgentUseCase,
     regeneratePublicAgentKeyUseCase,
+    generateBubbleTaglineSuggestionsUseCase,
   }) {
     this.createAgentUseCase = createAgentUseCase;
     this.getAgentUseCase = getAgentUseCase;
@@ -24,6 +25,8 @@ export class AgentController {
     this.enablePublicAgentUseCase = enablePublicAgentUseCase;
     this.disablePublicAgentUseCase = disablePublicAgentUseCase;
     this.regeneratePublicAgentKeyUseCase = regeneratePublicAgentKeyUseCase;
+    this.generateBubbleTaglineSuggestionsUseCase =
+      generateBubbleTaglineSuggestionsUseCase;
   }
 
   createAgent = asyncHandler(async (req, res) => {
@@ -39,6 +42,20 @@ export class AgentController {
       message: "Agent created successfully.",
       data: new AgentResponse(agent),
     });
+  });
+
+  generateBubbleTaglineSuggestions = asyncHandler(async (req, res) => {
+    const suggestions =
+      await this.generateBubbleTaglineSuggestionsUseCase.execute({
+        userId: req.context.user.id,
+        projectId: req.context.project.id,
+        aiModelId: req.body.aiModelId,
+        agentName: req.body.agentName,
+        agentDescription: req.body.agentDescription,
+        domainKey: req.body.domainKey,
+      });
+
+    res.status(200).json({ success: true, data: { suggestions } });
   });
 
   getAgentsByProject = asyncHandler(async (req, res) => {

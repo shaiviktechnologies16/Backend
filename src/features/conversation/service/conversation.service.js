@@ -884,7 +884,12 @@ export class ConversationService {
     return agent;
   }
 
-  async getConversation(userId, conversationId, manager = null) {
+  async getConversation(
+    userId,
+    conversationId,
+    manager = null,
+    allowOrganizationMember = false,
+  ) {
     const conversation = await this.conversationRepository.findById(
       conversationId,
       manager,
@@ -901,6 +906,7 @@ export class ConversationService {
     await this.checkProjectAccessUseCase.execute({
       projectId: conversation.projectId,
       userId,
+      allowOrganizationMember,
     });
 
     await this._attachHandoverAgentName(conversation);
@@ -993,7 +999,7 @@ export class ConversationService {
   }
 
   async getConversationById(userId, conversationId) {
-    return await this.getConversation(userId, conversationId);
+    return await this.getConversation(userId, conversationId, null, true);
   }
 
   async getConversations(userId, projectId) {
@@ -1004,6 +1010,7 @@ export class ConversationService {
     await this.checkProjectAccessUseCase.execute({
       projectId,
       userId,
+      allowOrganizationMember: true,
     });
 
     const conversations = await this.conversationRepository.findAllByProject(projectId);
@@ -3670,7 +3677,12 @@ export class ConversationService {
   }
 
   async getConversationMessages(userId, conversationId) {
-    const conversation = await this.getConversation(userId, conversationId);
+    const conversation = await this.getConversation(
+      userId,
+      conversationId,
+      null,
+      true,
+    );
 
     const messages = await this.messageRepository.findByConversationId(
       conversation.id,

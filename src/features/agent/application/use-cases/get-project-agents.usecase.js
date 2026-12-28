@@ -10,6 +10,7 @@ export class GetProjectAgentsUseCase {
     await this.checkProjectAccessUseCase.execute({
       projectId,
       userId,
+      allowOrganizationMember: true,
     });
 
     const agents = await this.agentRepository.findByProjectId(projectId);

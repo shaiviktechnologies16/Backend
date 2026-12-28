@@ -30,6 +30,7 @@ export function createProjectAnalyticsRoutes({
       await checkProjectAccessUseCase.execute({
         projectId,
         userId,
+        allowOrganizationMember: true,
       });
 
       next();

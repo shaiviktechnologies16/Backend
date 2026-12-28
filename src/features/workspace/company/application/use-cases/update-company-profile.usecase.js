@@ -28,6 +28,9 @@ export class UpdateCompanyProfileUseCase {
 
     const updateData = updateDto.toUpdateObject();
 
+    const companyName = updateData.companyName ?? companyProfile.companyName;
+    updateData.loginCopyright = `© ${new Date().getFullYear()} ${companyName} All rights reserved.`;
+
     if (!Object.keys(updateData).length) {
       throw new AppError(
         "At least one profile field is required.",

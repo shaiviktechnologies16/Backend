@@ -12,6 +12,7 @@ export class AdminLoginUseCase {
     getUserPermissionsUseCase,
     organizationMemberRepository,
     organizationRepository,
+    companyProfileRepository = null,
     adminSessionRepository,
     workspaceMemberPermissionRepository,
     rbacRepository,
@@ -25,12 +26,78 @@ export class AdminLoginUseCase {
     this.getUserPermissionsUseCase = getUserPermissionsUseCase;
     this.organizationMemberRepository = organizationMemberRepository;
     this.organizationRepository = organizationRepository;
+    this.companyProfileRepository = companyProfileRepository;
     this.adminSessionRepository = adminSessionRepository;
     this.workspaceMemberPermissionRepository =
       workspaceMemberPermissionRepository;
     this.rbacRepository = rbacRepository;
     this.permissionRepository = permissionRepository;
     this.adminTwoFactorService = adminTwoFactorService;
+  }
+
+  async resolveOrganizationBranding(email, requestedOrganizationId = null) {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+
+    if (!normalizedEmail || !normalizedEmail.includes('@')) {
+      return null;
+    }
+
+    const admin = await this.adminAuthRepository.findByEmail(normalizedEmail);
+    if (!admin || !admin.isActive) {
+      return null;
+    }
+
+    const memberships = await this.organizationMemberRepository.findAllByUser(
+      admin.id,
+    );
+    const organizationIds = memberships
+      .filter((member) => ["OWNER", "ADMIN", "MEMBER"].includes(member.role))
+      .map((member) => member.organizationId);
+    const organizations = await this.organizationRepository.findByIds(
+      organizationIds,
+    );
+    const activeOrganizations = organizations.filter(
+      (organization) => organization.status === "ACTIVE",
+    );
+
+    const organization = requestedOrganizationId
+      ? activeOrganizations.find(
+          (candidate) => candidate.id === requestedOrganizationId,
+        )
+      : activeOrganizations.length === 1
+        ? activeOrganizations[0]
+        : null;
+
+    if (!organization) {
+      return null;
+    }
+    const companyProfile = this.companyProfileRepository
+      ? await this.companyProfileRepository.findByOrganizationId(organization.id)
+      : null;
+
+    return {
+      name: companyProfile?.companyName || organization.name,
+      logo: companyProfile?.logo || organization.logo,
+      primaryColor: companyProfile?.primaryColor || null,
+      secondaryColor: companyProfile?.secondaryColor || null,
+      accentColor: companyProfile?.accentColor || null,
+      loginHeadlineLine1: companyProfile?.loginHeadlineLine1 ?? null,
+      loginHeadlineLine2: companyProfile?.loginHeadlineLine2 ?? null,
+      loginHeadlineHighlight: companyProfile?.loginHeadlineHighlight ?? null,
+      loginDescription: companyProfile?.loginDescription ?? null,
+      loginFeature1Title: companyProfile?.loginFeature1Title ?? null,
+      loginFeature1Subtitle: companyProfile?.loginFeature1Subtitle ?? null,
+      loginFeature2Title: companyProfile?.loginFeature2Title ?? null,
+      loginFeature2Subtitle: companyProfile?.loginFeature2Subtitle ?? null,
+      loginFeature3Title: companyProfile?.loginFeature3Title ?? null,
+      loginFeature3Subtitle: companyProfile?.loginFeature3Subtitle ?? null,
+      loginFeature1Icon: companyProfile?.loginFeature1Icon ?? null,
+      loginFeature2Icon: companyProfile?.loginFeature2Icon ?? null,
+      loginFeature3Icon: companyProfile?.loginFeature3Icon ?? null,
+      loginCopyright: companyProfile
+        ? `© ${new Date().getFullYear()} ${companyProfile.companyName || organization.name} All rights reserved.`
+        : null,
+    };
   }
 
   async execute(loginDto, sessionContext = {}) {

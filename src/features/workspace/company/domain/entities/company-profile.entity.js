@@ -32,6 +32,20 @@ export class CompanyProfileEntity {
     primaryColor,
     secondaryColor,
     accentColor,
+    loginHeadlineLine1,
+    loginHeadlineLine2,
+    loginHeadlineHighlight,
+    loginDescription,
+    loginFeature1Title,
+    loginFeature1Subtitle,
+    loginFeature2Title,
+    loginFeature2Subtitle,
+    loginFeature3Title,
+    loginFeature3Subtitle,
+    loginFeature1Icon,
+    loginFeature2Icon,
+    loginFeature3Icon,
+    loginCopyright,
     createdAt,
     updatedAt,
   }) {
@@ -73,6 +87,20 @@ export class CompanyProfileEntity {
     this.primaryColor = primaryColor;
     this.secondaryColor = secondaryColor;
     this.accentColor = accentColor;
+    this.loginHeadlineLine1 = loginHeadlineLine1;
+    this.loginHeadlineLine2 = loginHeadlineLine2;
+    this.loginHeadlineHighlight = loginHeadlineHighlight;
+    this.loginDescription = loginDescription;
+    this.loginFeature1Title = loginFeature1Title;
+    this.loginFeature1Subtitle = loginFeature1Subtitle;
+    this.loginFeature2Title = loginFeature2Title;
+    this.loginFeature2Subtitle = loginFeature2Subtitle;
+    this.loginFeature3Title = loginFeature3Title;
+    this.loginFeature3Subtitle = loginFeature3Subtitle;
+    this.loginFeature1Icon = loginFeature1Icon;
+    this.loginFeature2Icon = loginFeature2Icon;
+    this.loginFeature3Icon = loginFeature3Icon;
+    this.loginCopyright = loginCopyright;
 
     this.createdAt = createdAt;
     this.updatedAt = updatedAt;

@@ -34,6 +34,7 @@ export class AgentResponse {
     this.publicKey = agent.publicKey;
     this.publicEnabledAt = agent.publicEnabledAt;
     this.widgetConfig = agent.widgetConfig;
+    this.domainKey = agent.domainKey;
     this.createdAt = agent.createdAt;
     this.updatedAt = agent.updatedAt;
   }

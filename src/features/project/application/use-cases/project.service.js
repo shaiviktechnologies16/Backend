@@ -32,6 +32,7 @@ export class ProjectService {
     await this.checkProjectAccessUseCase.execute({
       projectId: id,
       userId,
+      allowOrganizationMember: true,
     });
 
     return project;

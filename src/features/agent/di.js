@@ -10,6 +10,7 @@ import { EnablePublicAgentUseCase } from "./application/use-cases/enable-public-
 import { DisablePublicAgentUseCase } from "./application/use-cases/disable-public-agent.usecase.js";
 import { GetOrganizationAgentsUseCase } from "./application/use-cases/get-organization-agents.usecase.js";
 import { RegeneratePublicAgentKeyUseCase } from "./application/use-cases/regenerate-public-agent-key.usecase.js";
+import { GenerateBubbleTaglineSuggestionsUseCase } from "./application/use-cases/generate-bubble-tagline-suggestions.usecase.js";
 
 import { AgentController } from "./presentation/controllers/agent.controller.js";
 
@@ -20,6 +21,7 @@ export const createAgentModule = ({
   organizationModelAccessRepository,
   organizationMemberRepository,
   organizationModelEntitlementService = null,
+  aiProviderFactory,
 }) => {
   const agentRepository = new AgentRepositoryImpl(dataSource);
 
@@ -79,6 +81,13 @@ export const createAgentModule = ({
     checkProjectAccessUseCase,
   });
 
+  const generateBubbleTaglineSuggestionsUseCase =
+    new GenerateBubbleTaglineSuggestionsUseCase({
+      projectRepository,
+      organizationModelAccessRepository,
+      aiProviderFactory,
+    });
+
   const agentController = new AgentController({
     createAgentUseCase,
     getAgentUseCase,
@@ -90,6 +99,7 @@ export const createAgentModule = ({
     enablePublicAgentUseCase,
     disablePublicAgentUseCase,
     regeneratePublicAgentKeyUseCase,
+    generateBubbleTaglineSuggestionsUseCase,
   });
 
   return {
@@ -104,6 +114,7 @@ export const createAgentModule = ({
     enablePublicAgentUseCase,
     disablePublicAgentUseCase,
     regeneratePublicAgentKeyUseCase,
+    generateBubbleTaglineSuggestionsUseCase,
     agentController,
   };
 };

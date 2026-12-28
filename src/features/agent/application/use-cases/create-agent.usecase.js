@@ -4,6 +4,7 @@ import { Agent } from "../../domain/entities/agent.entity.js";
 import { AppError } from "../../../../common/errors/AppError.js";
 import { ProjectMemberRole } from "../../../project-member/domain/constants/project-member-role.js";
 import { AgentVisibility } from "../../domain/constants/agent-visibility.js";
+import { AgentDomain } from "../../domain/constants/agent-domain.js";
 
 export class CreateAgentUseCase {
   constructor({
@@ -34,6 +35,7 @@ export class CreateAgentUseCase {
     isDefault,
     visibility = AgentVisibility.PRIVATE,
     widgetConfig = {},
+    domainKey = AgentDomain.GENERAL,
   }) {
     if (!projectId) {
       throw new AppError("Project ID is required.", 400, "PROJECT_ID_REQUIRED");
@@ -149,6 +151,7 @@ export class CreateAgentUseCase {
       visibility,
       publicKey,
       widgetConfig: cleanedWidgetConfig,
+      domainKey,
     });
 
     return this.agentRepository.create(agent);

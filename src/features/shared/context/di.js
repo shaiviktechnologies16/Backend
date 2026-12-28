@@ -53,6 +53,7 @@ export function createContextModule({
   const resolveProjectContextUseCase = new ResolveProjectContextUseCase({
     projectRepository,
     projectMemberRepository,
+    organizationMemberRepository,
   });
 
   const resolveAgentContextUseCase = new ResolveAgentContextUseCase({

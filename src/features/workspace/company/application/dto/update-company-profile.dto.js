@@ -35,6 +35,20 @@ export class UpdateCompanyProfileDto {
     this.primaryColor = payload.primaryColor;
     this.secondaryColor = payload.secondaryColor;
     this.accentColor = payload.accentColor;
+    this.loginHeadlineLine1 = payload.loginHeadlineLine1;
+    this.loginHeadlineLine2 = payload.loginHeadlineLine2;
+    this.loginHeadlineHighlight = payload.loginHeadlineHighlight;
+    this.loginDescription = payload.loginDescription;
+    this.loginFeature1Title = payload.loginFeature1Title;
+    this.loginFeature1Subtitle = payload.loginFeature1Subtitle;
+    this.loginFeature2Title = payload.loginFeature2Title;
+    this.loginFeature2Subtitle = payload.loginFeature2Subtitle;
+    this.loginFeature3Title = payload.loginFeature3Title;
+    this.loginFeature3Subtitle = payload.loginFeature3Subtitle;
+    this.loginFeature1Icon = payload.loginFeature1Icon;
+    this.loginFeature2Icon = payload.loginFeature2Icon;
+    this.loginFeature3Icon = payload.loginFeature3Icon;
+    this.loginCopyright = payload.loginCopyright;
   }
 
   toUpdateObject() {
@@ -71,6 +85,10 @@ export class UpdateCompanyProfileDto {
       "primaryColor",
       "secondaryColor",
       "accentColor",
+      "loginHeadlineLine1", "loginHeadlineLine2", "loginHeadlineHighlight",
+      "loginDescription", "loginFeature1Title", "loginFeature1Subtitle",
+      "loginFeature2Title", "loginFeature2Subtitle", "loginFeature3Title",
+      "loginFeature3Subtitle", "loginFeature1Icon", "loginFeature2Icon", "loginFeature3Icon", "loginCopyright",
     ];
 
     for (const field of fields) {

@@ -64,7 +64,11 @@ export class AdminAuthController {
   });
 
   me = asyncHandler(async (req, res) => {
-    const profile = await this.getAdminProfileUseCase.execute(req.user.id);
+    const organizationId = req.headers["x-organization-id"] || null;
+    const profile = await this.getAdminProfileUseCase.execute(
+      req.user.id,
+      organizationId,
+    );
 
     return res.status(200).json({
       success: true,
@@ -116,6 +120,16 @@ export class AdminAuthController {
     delete safeData.refreshToken;
 
     return res.status(200).json({ ...result, data: safeData });
+  });
+
+  resolveOrganizationBranding = asyncHandler(async (req, res) => {
+    const branding = await this.adminLoginUseCase.resolveOrganizationBranding(
+      req.body?.email,
+      req.body?.organizationId,
+    );
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({ success: true, data: branding });
   });
 
   verifyTwoFactorChallenge = asyncHandler(async (req, res) => {

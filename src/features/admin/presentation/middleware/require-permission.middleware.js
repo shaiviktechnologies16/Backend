@@ -1,5 +1,16 @@
 import { AppError } from "../../../../common/errors/AppError.js";
 
+function hasRequiredPermission(grantedPermissions, requiredPermission) {
+  if (grantedPermissions.some((item) => item.permissionKey === requiredPermission)) {
+    return true;
+  }
+
+  const [module] = requiredPermission.split(".");
+  return grantedPermissions.some(
+    (item) => item.permissionKey === `${module}.manage`,
+  );
+}
+
 export const requirePermission =
   ({
     getUserPermissionsUseCase,
@@ -24,9 +35,7 @@ export const requirePermission =
           req.user.id,
         );
 
-        const hasPermission = permissions.some(
-          (item) => item.permissionKey === permission,
-        );
+        const hasPermission = hasRequiredPermission(permissions, permission);
 
         if (!hasPermission) {
           throw new AppError("Permission denied.", 403, "PERMISSION_DENIED");
@@ -80,9 +89,7 @@ export const requirePermission =
         );
       }
 
-      const hasPermission = permissions.some(
-        (item) => item.permissionKey === permission,
-      );
+      const hasPermission = hasRequiredPermission(permissions, permission);
 
       if (!hasPermission) {
         throw new AppError("Permission denied.", 403, "PERMISSION_DENIED");

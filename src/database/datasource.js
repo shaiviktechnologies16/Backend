@@ -127,7 +127,7 @@ export const AppDataSource = new DataSource({
     // Keep the default conservative for hosted PostgreSQL plans with a small
     // connection quota. Multiple app/watch processes must not consume all
     // slots and leave none for admin/API traffic.
-    max: Number(process.env.DB_POOL_MAX || 5),
+    max: Number(process.env.DB_POOL_MAX || 3),
     connectionTimeoutMillis: Number(
       process.env.DB_POOL_CONNECTION_TIMEOUT_MS || 30000,
     ),
@@ -223,7 +223,7 @@ export const AppDataSource = new DataSource({
 
 export function getPoolDiagnostics(dataSource = AppDataSource) {
   const pool = dataSource.driver?.master;
-  const configuredMax = Number(process.env.DB_POOL_MAX || 10);
+  const configuredMax = Number(process.env.DB_POOL_MAX || 3);
   if (!pool) {
     return {
       initialized: false,

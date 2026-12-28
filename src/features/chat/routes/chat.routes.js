@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { requirePermission } from "../../admin/presentation/middleware/require-permission.middleware.js";
 
 import {
   chat,
@@ -17,10 +18,25 @@ import {
   reviewLearningSignal,
 } from "../controller/chat.controller.js";
 
-export default function createChatRoutes({ middleware, checkProjectAccessUseCase }) {
+export default function createChatRoutes({
+  middleware,
+  checkProjectAccessUseCase,
+  getUserPermissionsUseCase,
+  workspaceMemberPermissionRepository,
+  organizationMemberRepository,
+  rbacRepository,
+}) {
   const router = Router();
 
   router.use(middleware);
+
+  const requireConversationView = requirePermission({
+    getUserPermissionsUseCase,
+    workspaceMemberPermissionRepository,
+    organizationMemberRepository,
+    rbacRepository,
+    permission: "conversations.view",
+  });
 
   const requireRealtimeProjectAccess = async (req, res, next) => {
     const projectId =
@@ -60,12 +76,17 @@ export default function createChatRoutes({ middleware, checkProjectAccessUseCase
     streamWorkspaceEvents,
   );
 
-  router.get("/conversations", getConversations);
+  router.get("/conversations", requireConversationView, getConversations);
   router.get("/learning-signals", getLearningSignals);
   router.patch("/learning-signals/:signalId", reviewLearningSignal);
-  router.get("/conversations/:conversationId", getConversation);
+  router.get(
+    "/conversations/:conversationId",
+    requireConversationView,
+    getConversation,
+  );
   router.get(
     "/conversations/:conversationId/messages",
+    requireConversationView,
     getConversationMessages,
   );
 

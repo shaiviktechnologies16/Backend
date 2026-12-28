@@ -149,6 +149,9 @@ const aiProviderFactory = createAIProviderFactory({
   getPlatformConfigUseCase: platformConfigModule.getPlatformConfigUseCase,
 });
 
+companyProfileModule.companyProfileController.aiProviderFactory =
+  aiProviderFactory;
+
 const conversationTitleService = new ConversationTitleService({
   conversationRepository,
   aiProviderFactory,
@@ -244,6 +247,7 @@ const workspaceMemberModule = createWorkspaceMemberModule({
   dataSource: AppDataSource,
   userRepository,
   organizationRepository: organizationModule.organizationRepository,
+  companyProfileRepository: companyProfileModule.companyProfileRepository,
   organizationMemberRepository:
     organizationMemberModule.organizationMemberRepository,
   organizationInvitationRepository:
@@ -294,6 +298,7 @@ const agentModule = createAgentModule({
   organizationMemberRepository:
     organizationMemberModule.organizationMemberRepository,
   organizationModelEntitlementService,
+  aiProviderFactory,
 });
 
 const whatsappModule = createWhatsappModule({
@@ -398,6 +403,7 @@ const adminAuthModule = createAdminAuthModule({
   organizationMemberRepository:
     organizationMemberModule.organizationMemberRepository,
   organizationRepository: organizationModule.organizationRepository,
+  companyProfileRepository: companyProfileModule.companyProfileRepository,
   workspaceMemberPermissionRepository:
     workspaceMemberModule.workspaceMemberPermissionRepository,
   rbacRepository,

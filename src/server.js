@@ -191,10 +191,30 @@ async function bootstrap() {
         throw new Error("Redis is required and must be reachable in production.");
       }
       if (client?.isReady) {
-        const realtimeReady = await initializeWorkspaceRealtimePubSub(client);
-        if (process.env.NODE_ENV === "production" && !realtimeReady) {
-          throw new Error(
-            "Redis realtime pub/sub is required in production.",
+        // Realtime is an enhancement, not a prerequisite for serving HTTP.
+        // A stalled Redis subscriber must not prevent app.listen() from
+        // running: otherwise login/dashboard requests fail even though the
+        // database and the main Redis connection are healthy.
+        const realtimeSetup = initializeWorkspaceRealtimePubSub(client).catch(
+          (realtimeError) => {
+            console.warn(
+              "⚠️ Redis realtime startup warning:",
+              realtimeError?.message || realtimeError,
+            );
+            return false;
+          },
+        );
+        const realtimeTimeout = new Promise((resolve) => {
+          const timer = setTimeout(() => resolve(false), 3000);
+          timer.unref?.();
+        });
+        const realtimeReady = await Promise.race([
+          realtimeSetup,
+          realtimeTimeout,
+        ]);
+        if (!realtimeReady) {
+          console.warn(
+            "⚠️ Redis realtime is unavailable; continuing without realtime pub/sub.",
           );
         }
       }

@@ -16,5 +16,11 @@ export function createCompanyProfileRoutes({
     companyProfileController.update,
   );
 
+  router.post(
+    "/login-content/generate",
+    ...middleware,
+    companyProfileController.generateLoginContent,
+  );
+
   return router;
 }

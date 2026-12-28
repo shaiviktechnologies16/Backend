@@ -32,6 +32,7 @@ export function createAdminAuthModule({
   passwordService,
   organizationMemberRepository,
   organizationRepository,
+  companyProfileRepository,
   workspaceMemberPermissionRepository,
   rbacRepository,
   emailService,
@@ -58,6 +59,9 @@ export function createAdminAuthModule({
   const getAdminProfileUseCase = new GetAdminProfileUseCase({
     adminAuthRepository,
     getUserPermissionsUseCase,
+    organizationMemberRepository,
+    workspaceMemberPermissionRepository,
+    rbacRepository,
   });
 
   const getSessionsUseCase = new GetSessionsUseCase({
@@ -72,6 +76,7 @@ export function createAdminAuthModule({
     getUserPermissionsUseCase,
     organizationMemberRepository,
     organizationRepository,
+    companyProfileRepository,
     adminSessionRepository,
     workspaceMemberPermissionRepository,
     rbacRepository,

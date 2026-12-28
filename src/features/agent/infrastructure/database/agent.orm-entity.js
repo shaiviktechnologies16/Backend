@@ -103,6 +103,14 @@ export const AgentOrmEntity = new EntitySchema({
       default: {},
     },
 
+    domainKey: {
+      propertyName: "domainKey",
+      name: "domain_key",
+      type: "varchar",
+      length: 50,
+      default: "general",
+    },
+
     createdAt: {
       name: "created_at",
       type: "timestamp",

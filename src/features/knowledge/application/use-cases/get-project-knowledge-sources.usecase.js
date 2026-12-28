@@ -11,6 +11,7 @@ export class GetProjectKnowledgeSourcesUseCase {
     await this.checkProjectAccessUseCase.execute({
       projectId,
       userId,
+      allowOrganizationMember: true,
     });
 
     return this.knowledgeSourceRepository.findByProjectId(projectId);

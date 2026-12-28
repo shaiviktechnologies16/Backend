@@ -1,4 +1,5 @@
 import { AgentVisibility } from "../constants/agent-visibility.js";
+import { AgentDomain } from "../constants/agent-domain.js";
 
 export class Agent {
   constructor({
@@ -20,6 +21,7 @@ export class Agent {
     publicKey = null,
     publicEnabledAt = null,
     widgetConfig = {},
+    domainKey = AgentDomain.GENERAL,
     createdAt = null,
     updatedAt = null,
   }) {
@@ -55,6 +57,7 @@ export class Agent {
     this.publicEnabledAt = publicEnabledAt;
 
     this.widgetConfig = widgetConfig;
+    this.domainKey = domainKey || AgentDomain.GENERAL;
 
     this.createdAt = createdAt;
     this.updatedAt = updatedAt;
@@ -86,6 +89,7 @@ export class Agent {
     provider,
     model,
     aiModel,
+    domainKey,
   }) {
     if (name !== undefined) {
       this.name = name;
@@ -125,6 +129,10 @@ export class Agent {
 
     if (aiModel !== undefined) {
       this.aiModel = aiModel;
+    }
+
+    if (domainKey !== undefined) {
+      this.domainKey = domainKey;
     }
   }
 }

@@ -168,4 +168,19 @@ export const updateCompanyProfileValidator = [
     .optional({ nullable: true })
     .matches(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/)
     .withMessage("Invalid accent color."),
+
+  body("loginHeadlineLine1").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginHeadlineLine2").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginHeadlineHighlight").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginDescription").optional({ nullable: true }).trim().isLength({ max: 500 }),
+  body("loginFeature1Title").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginFeature1Subtitle").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginFeature2Title").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginFeature2Subtitle").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginFeature3Title").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginFeature3Subtitle").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginFeature1Icon").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginFeature2Icon").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginFeature3Icon").optional({ nullable: true }).trim().isLength({ max: 50 }),
+  body("loginCopyright").optional({ nullable: true }).trim().isLength({ max: 255 }),
 ];

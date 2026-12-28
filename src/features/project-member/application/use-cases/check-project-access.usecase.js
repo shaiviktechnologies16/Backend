@@ -13,7 +13,12 @@ export class CheckProjectAccessUseCase {
     this.organizationMemberRepository = organizationMemberRepository;
   }
 
-  async execute({ projectId, userId, allowedRoles = [] }) {
+  async execute({
+    projectId,
+    userId,
+    allowedRoles = [],
+    allowOrganizationMember = false,
+  }) {
     let member = await this.projectMemberRepository.findByProjectAndUser(
       projectId,
       userId,
@@ -41,9 +46,10 @@ export class CheckProjectAccessUseCase {
               );
             if (
               orgMember &&
-              [OrganizationRole.OWNER, OrganizationRole.ADMIN].includes(
-                orgMember.role,
-              )
+              (allowOrganizationMember ||
+                [OrganizationRole.OWNER, OrganizationRole.ADMIN].includes(
+                  orgMember.role,
+                ))
             ) {
               member = { role: ProjectMemberRole.OWNER, status: "ACTIVE" };
             }

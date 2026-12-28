@@ -48,6 +48,12 @@ export function createAdminAuthRoutes({
   );
 
   router.post(
+    "/organization-branding",
+    loginRateLimiter,
+    adminAuthController.resolveOrganizationBranding.bind(adminAuthController),
+  );
+
+  router.post(
     "/forgot-password",
     recoveryRateLimiter,
     adminAuthController.forgotPassword.bind(adminAuthController),

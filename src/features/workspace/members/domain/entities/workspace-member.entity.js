@@ -5,6 +5,7 @@ export class WorkspaceMemberEntity {
     userId,
     role,
     email,
+    phone,
     name,
     status,
     isActive,
@@ -17,6 +18,7 @@ export class WorkspaceMemberEntity {
     this.userId = userId;
     this.role = role;
     this.email = email;
+    this.phone = phone ?? null;
     this.name = name;
     this.status = status;
     this.isActive = isActive;

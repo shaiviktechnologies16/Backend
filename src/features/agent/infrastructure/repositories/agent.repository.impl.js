@@ -56,6 +56,7 @@ export class AgentRepositoryImpl extends AgentRepository {
       publicEnabledAt: entity.publicEnabledAt,
 
       widgetConfig: entity.widgetConfig,
+      domainKey: entity.domainKey,
 
       createdAt: entity.createdAt,
       updatedAt: entity.updatedAt,
@@ -92,6 +93,7 @@ export class AgentRepositoryImpl extends AgentRepository {
       publicKey: agent.publicKey,
       publicEnabledAt: agent.publicEnabledAt,
       widgetConfig: agent.widgetConfig,
+      domainKey: agent.domainKey,
     };
 
     const entity = this.repository.create(data);
@@ -283,6 +285,7 @@ export class AgentRepositoryImpl extends AgentRepository {
       publicEnabledAt: agent.publicEnabledAt,
 
       widgetConfig: agent.widgetConfig,
+      domainKey: agent.domainKey,
     });
 
     if (agent.publicKey && this.publicKeyCache) {

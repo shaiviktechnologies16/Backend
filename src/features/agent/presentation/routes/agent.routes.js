@@ -54,6 +54,18 @@ export default function createAgentRoutes(
     agentController.getAgentsByProject,
   );
 
+  router.post(
+    "/tagline-suggestions",
+    requirePermission({
+      getUserPermissionsUseCase,
+      workspaceMemberPermissionRepository,
+      organizationMemberRepository,
+      rbacRepository,
+      permission: "agents.view",
+    }),
+    agentController.generateBubbleTaglineSuggestions,
+  );
+
   router.get(
     "/workspace",
     requirePermission({

@@ -1,3 +1,5 @@
+import { AgentDomainRegistry } from "../../agent/domain/services/agent-domain-registry.js";
+
 const MULTILINGUAL_CONVERSATION_GUIDELINES = `Multilingual and Language Guidelines:
 - Language & Script Detection: Detect the language and script of the latest user message and respond in that language and script by default.
 - Telugu & Romanized Telugu Support:
@@ -43,6 +45,8 @@ export class PromptBuilder {
       includeConversationContext = true,
     } = options;
 
+    const domain = AgentDomainRegistry.resolve(context.agent?.domainKey);
+
     if (lightweight) {
       const sections = [`You are ${context.agent?.name ?? "AI Assistant"}.`];
 
@@ -65,6 +69,7 @@ export class PromptBuilder {
       sections.push(MULTILINGUAL_CONVERSATION_GUIDELINES);
       sections.push(SUPPORT_AND_LEAD_GUIDELINES);
       sections.push(WEBSITE_BROWSING_GUIDELINES);
+      sections.push(`Domain Capability Profile (${domain.label}):\n${domain.capabilityPrompt}`);
 
       return {
         role: "system",
@@ -74,6 +79,8 @@ export class PromptBuilder {
 
     const sections = [
       `You are ${context.agent?.name ?? "AI Assistant"}`,
+
+      `Domain Capability Profile (${domain.label}):\n${domain.capabilityPrompt}`,
 
       `Agent Instructions:
 

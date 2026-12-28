@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { AGENT_DOMAINS } from "../../domain/constants/agent-domain.js";
 
 const widgetConfigSchema = Joi.object({
   primaryColor: Joi.string()
@@ -43,6 +44,7 @@ export const createAgentSchema = Joi.object({
   isDefault: Joi.boolean().optional(),
   visibility: Joi.string().optional(),
   widgetConfig: widgetConfigSchema.optional(),
+  domainKey: Joi.string().valid(...AGENT_DOMAINS).default("general"),
 });
 
 export const updateAgentSchema = Joi.object({
@@ -52,4 +54,5 @@ export const updateAgentSchema = Joi.object({
   temperature: Joi.number().min(0).max(2).optional(),
   maxTokens: Joi.number().integer().positive().optional(),
   widgetConfig: widgetConfigSchema.optional(),
+  domainKey: Joi.string().valid(...AGENT_DOMAINS).optional(),
 }).min(1);

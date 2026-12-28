@@ -33,6 +33,7 @@ export class WorkspaceMemberRepositoryImpl extends WorkspaceMemberRepository {
         "member.updated_at AS updatedAt",
         "user.name AS userName",
         "user.email AS userEmail",
+        "user.phone AS userPhone",
       ])
       .where("member.organization_id = :organizationId", {
         organizationId,
@@ -49,6 +50,7 @@ export class WorkspaceMemberRepositoryImpl extends WorkspaceMemberRepository {
           role: member.role,
           name: member.username,
           email: member.useremail,
+          phone: member.userphone,
           joinedAt: member.joinedat,
           createdAt: member.createdat,
           updatedAt: member.updatedat,

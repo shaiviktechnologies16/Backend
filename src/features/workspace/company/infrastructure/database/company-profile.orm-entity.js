@@ -202,6 +202,21 @@ export const CompanyProfileOrmEntity = new EntitySchema({
       nullable: true,
     },
 
+    loginHeadlineLine1: { name: "login_headline_line1", type: "varchar", length: 255, nullable: true },
+    loginHeadlineLine2: { name: "login_headline_line2", type: "varchar", length: 255, nullable: true },
+    loginHeadlineHighlight: { name: "login_headline_highlight", type: "varchar", length: 255, nullable: true },
+    loginDescription: { name: "login_description", type: "text", nullable: true },
+    loginFeature1Title: { name: "login_feature1_title", type: "varchar", length: 255, nullable: true },
+    loginFeature1Subtitle: { name: "login_feature1_subtitle", type: "varchar", length: 255, nullable: true },
+    loginFeature2Title: { name: "login_feature2_title", type: "varchar", length: 255, nullable: true },
+    loginFeature2Subtitle: { name: "login_feature2_subtitle", type: "varchar", length: 255, nullable: true },
+    loginFeature3Title: { name: "login_feature3_title", type: "varchar", length: 255, nullable: true },
+    loginFeature3Subtitle: { name: "login_feature3_subtitle", type: "varchar", length: 255, nullable: true },
+    loginFeature1Icon: { name: "login_feature1_icon", type: "varchar", length: 50, nullable: true },
+    loginFeature2Icon: { name: "login_feature2_icon", type: "varchar", length: 50, nullable: true },
+    loginFeature3Icon: { name: "login_feature3_icon", type: "varchar", length: 50, nullable: true },
+    loginCopyright: { name: "login_copyright", type: "varchar", length: 255, nullable: true },
+
     createdAt: {
       name: "created_at",
       type: "timestamp",

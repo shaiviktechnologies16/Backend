@@ -834,6 +834,12 @@ app.use(
   createChatRoutes({
     middleware: authMiddleware,
     checkProjectAccessUseCase: projectMemberModule.checkProjectAccessUseCase,
+    getUserPermissionsUseCase: adminModule.getUserPermissionsUseCase,
+    workspaceMemberPermissionRepository:
+      contextModule.workspaceMemberPermissionRepository,
+    organizationMemberRepository:
+      organizationMemberModule.organizationMemberRepository,
+    rbacRepository,
   }),
 );
 
@@ -852,10 +858,14 @@ app.use(
 
 app.use(
   "/api/v1/project-members",
-  createProjectMemberRoutes(
-    projectMemberModule.projectMemberController,
-    authMiddleware,
-  ),
+  createProjectMemberRoutes(projectMemberModule.projectMemberController, authMiddleware, {
+    getUserPermissionsUseCase: adminModule.getUserPermissionsUseCase,
+    workspaceMemberPermissionRepository:
+      contextModule.workspaceMemberPermissionRepository,
+    organizationMemberRepository:
+      organizationMemberModule.organizationMemberRepository,
+    rbacRepository,
+  }),
 );
 
 app.use(
